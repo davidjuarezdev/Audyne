@@ -474,10 +474,15 @@ fn download_full(
     let mut written = init.flac_header.len();
     for (i, &expected) in init.segment_lens.iter().enumerate() {
         let seg_no = i as u64 + 1;
-        let plain = cmaf::decrypt_segment(&fetch_segment(api, fu, seg_no)?, &key)?;
-        if plain.len() != expected as usize {
+        let raw = fetch_segment(api, fu, seg_no)?;
+        let plain = cmaf::decrypt_segment(&raw, &key)?;
+        // The init table's length field has not been confirmed against live data as
+        // either the whole segment file or its audio payload, so accept a match on either.
+        let expected = expected as usize;
+        if plain.len() != expected && raw.len() != expected {
             bail!(
-                "segment {seg_no} decrypted to {} bytes, init table says {expected}",
+                "segment {seg_no}: init table says {expected} bytes, but the file is {} and its audio {}",
+                raw.len(),
                 plain.len()
             );
         }
