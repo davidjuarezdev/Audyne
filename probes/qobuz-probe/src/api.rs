@@ -169,44 +169,8 @@ pub fn login_oauth(api: &mut Api) -> Result<Login> {
     println!("If it doesn't open, paste this URL into a browser on this machine:\n\n  {url}\n");
     let _ = open::that(&url);
 
-    listener.set_nonblocking(true)?;
     let deadline = Instant::now() + Duration::from_secs(300);
-    let code = loop {
-        if Instant::now() > deadline {
-            bail!("timed out after 5 minutes waiting for the Qobuz sign-in redirect");
-        }
-        match listener.accept() {
-            Ok((mut stream, _)) => {
-                stream.set_nonblocking(false)?;
-                // Read the request line byte by byte against the absolute deadline, so a
-                // client that stalls or drips bytes can't hold the loop past it.
-                let Some(line) = read_request_line(&stream, deadline) else {
-                    continue;
-                };
-                let code = line
-                    .split_whitespace()
-                    .nth(1)
-                    .and_then(|path| path.split_once("code_autorisation="))
-                    .map(|(_, rest)| rest.split(['&', ' ', '#']).next().unwrap_or("").to_string());
-                let msg = if code.is_some() {
-                    "Signed in. You can close this tab and go back to the terminal."
-                } else {
-                    "No authorization code in this request. Waiting..."
-                };
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<html><body><h3>{msg}</h3></body></html>"
-                );
-                if let Some(c) = code.filter(|c| !c.is_empty()) {
-                    break c;
-                }
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(200));
-            }
-            Err(e) => return Err(e.into()),
-        }
-    };
+    let code = wait_for_code(&listener, deadline, PER_CONNECTION)?;
 
     let r = api.get(
         "oauth-callback",
@@ -232,6 +196,53 @@ pub fn login_oauth(api: &mut Api) -> Result<Login> {
         .map(|i| i.to_string())
         .or_else(|| v["user_id"].as_str().map(str::to_string));
     Ok(Login { token, user_id })
+}
+
+/// How long one connection to the redirect listener may take to send its request line.
+/// A silent or slow connection is dropped after this, so a real callback behind it
+/// still gets accepted before the overall deadline.
+const PER_CONNECTION: Duration = Duration::from_secs(10);
+
+/// Accept connections until one carries `code_autorisation=...`, or `deadline` passes.
+fn wait_for_code(listener: &TcpListener, deadline: Instant, per_conn: Duration) -> Result<String> {
+    listener.set_nonblocking(true)?;
+    loop {
+        if Instant::now() > deadline {
+            bail!("timed out after 5 minutes waiting for the Qobuz sign-in redirect");
+        }
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                stream.set_nonblocking(false)?;
+                // Each connection gets at most `per_conn`, and never past the overall
+                // deadline, so neither a silent nor a dripping client can hold the loop.
+                let conn_deadline = deadline.min(Instant::now() + per_conn);
+                let Some(line) = read_request_line(&stream, conn_deadline) else {
+                    continue;
+                };
+                let code = line
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|path| path.split_once("code_autorisation="))
+                    .map(|(_, rest)| rest.split(['&', ' ', '#']).next().unwrap_or("").to_string());
+                let msg = if code.is_some() {
+                    "Signed in. You can close this tab and go back to the terminal."
+                } else {
+                    "No authorization code in this request. Waiting..."
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<html><body><h3>{msg}</h3></body></html>"
+                );
+                if let Some(c) = code.filter(|c| !c.is_empty()) {
+                    return Ok(c);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
 }
 
 /// Read one HTTP request line (up to 8 KiB), giving up at `deadline`.
@@ -327,6 +338,33 @@ mod tests {
         let (stream, _) = listener.accept().unwrap();
         let line = read_request_line(&stream, Instant::now() + Duration::from_secs(2)).unwrap();
         assert!(line.starts_with("GET /?code_autorisation=abc"));
+        client.join().unwrap();
+    }
+
+    #[test]
+    fn silent_connection_does_not_block_a_real_callback() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = std::thread::spawn(move || {
+            // Connects and never sends anything.
+            let silent = TcpStream::connect(addr).unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+            let mut real = TcpStream::connect(addr).unwrap();
+            real.write_all(b"GET /?code_autorisation=xyz&x=1 HTTP/1.1\r\n")
+                .unwrap();
+            let mut sink = Vec::new();
+            let _ = real.read_to_end(&mut sink);
+            drop(silent);
+        });
+        let start = Instant::now();
+        let code = wait_for_code(
+            &listener,
+            start + Duration::from_secs(10),
+            Duration::from_millis(300),
+        )
+        .unwrap();
+        assert_eq!(code, "xyz");
+        assert!(start.elapsed() < Duration::from_secs(3));
         client.join().unwrap();
     }
 }
