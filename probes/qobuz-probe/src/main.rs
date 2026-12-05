@@ -138,24 +138,31 @@ fn run() -> Result<()> {
     let mut rows = Vec::new();
     if !args.skip_legacy {
         match &bundle {
-            Some(b) => rows.extend(routes::legacy(&mut api, b, &args.track_id, &args.formats)?),
+            Some(b) => match routes::legacy(&mut api, b, &args.track_id, &args.formats) {
+                Ok(r) => rows.extend(r),
+                Err(e) => println!("  legacy route aborted: {e:#}"),
+            },
             None => println!("\n(legacy route skipped: no bundle secrets)"),
         }
     }
     if !args.skip_session {
         let full_dir = args.full.then(|| run_dir.join("audio"));
-        rows.extend(routes::session_route(
-            &mut api,
-            &args.track_id,
-            &args.formats,
-            full_dir,
-        )?);
+        match routes::session_route(&mut api, &args.track_id, &args.formats, full_dir) {
+            Ok(r) => rows.extend(r),
+            Err(e) => println!("  session route aborted: {e:#}"),
+        }
     }
     if rows.is_empty() {
         bail!("nothing was tested");
     }
 
-    let report = render_report(&args, account.as_deref(), bundle.as_ref(), &rows);
+    let report = render_report(
+        &args,
+        &api.app_id,
+        account.as_deref(),
+        bundle.as_ref(),
+        &rows,
+    );
     std::fs::write(run_dir.join("report.md"), &report)?;
     println!("\n{report}");
     println!(
@@ -175,6 +182,7 @@ fn prompt(label: &str) -> Result<String> {
 
 fn render_report(
     args: &Args,
+    app_id: &str,
     account: Option<&str>,
     bundle: Option<&bundle::Bundle>,
     rows: &[routes::Row],
@@ -184,9 +192,10 @@ fn render_report(
     r += &format!("- run at (unix): {}\n", api::now_ts());
     r += &format!("- track: {}\n", args.track_id);
     r += &format!("- account: {}\n", account.unwrap_or("unknown"));
+    r += &format!("- app_id used: {app_id}\n");
     if let Some(b) = bundle {
         r += &format!(
-            "- bundle: {} (app_id {}, {} secrets)\n",
+            "- bundle: {} (scraped app_id {}, {} secrets)\n",
             b.path,
             b.app_id,
             b.secrets.len()
@@ -199,7 +208,11 @@ fn render_report(
             row.route,
             row.format_id,
             row.status,
-            if row.works { "yes" } else { "no" },
+            match (row.works, row.served_as) {
+                (false, _) => "no".to_string(),
+                (true, None) => "yes".to_string(),
+                (true, Some(f)) => format!("yes, as fmt {f}"),
+            },
             row.detail.replace('|', "/")
         );
     }
@@ -207,7 +220,10 @@ fn render_report(
         let ok: Vec<String> = rows
             .iter()
             .filter(|x| x.route == route && x.works)
-            .map(|x| x.format_id.to_string())
+            .map(|x| match x.served_as {
+                None => x.format_id.to_string(),
+                Some(f) => format!("{} (served as {f})", x.format_id),
+            })
             .collect();
         let tried = rows.iter().any(|x| x.route == route);
         match (tried, ok.is_empty()) {

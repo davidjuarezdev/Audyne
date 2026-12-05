@@ -78,7 +78,10 @@ fn boxes(data: &[u8]) -> Vec<(usize, usize, [u8; 4])> {
 fn find_uuid_box(data: &[u8], uuid: &[u8; 16]) -> Option<(usize, usize)> {
     boxes(data)
         .into_iter()
-        .find(|(s, _, t)| t == b"uuid" && data.get(s + 8..s + 24) == Some(uuid.as_slice()))
+        // The box must be big enough to hold its own 16-byte UUID.
+        .find(|(s, e, t)| {
+            t == b"uuid" && s + 24 <= *e && data.get(s + 8..s + 24) == Some(uuid.as_slice())
+        })
         .map(|(s, e, _)| (s, e))
 }
 
@@ -103,17 +106,18 @@ pub fn parse_init_segment(data: &[u8]) -> Result<InitInfo> {
         .context("init: fLaC magic not found")?;
     let flac_header = raw[flac_pos..].to_vec();
 
-    let mut segment_lens = Vec::new();
-    if let Some(key_id_len) = c.u8() {
-        c.take(usize::from(key_id_len));
-        if let Some(n) = c.u16() {
-            for _ in 0..n {
-                let (Some(len), Some(_samples)) = (c.u32(), c.u32()) else {
-                    break;
-                };
-                segment_lens.push(len);
-            }
-        }
+    let key_id_len = c.u8().context("init: key_id length missing")?;
+    c.take(usize::from(key_id_len))
+        .context("init: key_id truncated")?;
+    let n = c.u16().context("init: segment count missing")?;
+    let mut segment_lens = Vec::with_capacity(usize::from(n));
+    for i in 0..n {
+        let len = c
+            .u32()
+            .with_context(|| format!("init: segment table entry {i} truncated"))?;
+        c.u32()
+            .with_context(|| format!("init: segment table entry {i} truncated"))?;
+        segment_lens.push(len);
     }
     Ok(InitInfo {
         sample_rate,
@@ -166,7 +170,9 @@ pub fn decrypt_segment(data: &[u8], content_key: &[u8; 16]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut pos = sc.data_offset;
     for e in &sc.entries {
-        let end = pos + e.size as usize;
+        let end = pos
+            .checked_add(e.size as usize)
+            .context("segment: frame size overflow")?;
         let Some(frame) = data.get(pos..end) else {
             bail!("segment: frame runs past end of data");
         };
@@ -265,5 +271,28 @@ mod tests {
         expected.extend_from_slice(b"tail");
         assert_eq!(out, expected);
         assert!(starts_with_flac_frame_sync(&out));
+    }
+
+    #[test]
+    fn short_uuid_box_is_rejected_not_a_panic() {
+        // An 8-byte uuid box followed by the init UUID bytes: the UUID sits outside the box.
+        let mut seg = 8u32.to_be_bytes().to_vec();
+        seg.extend_from_slice(b"uuid");
+        seg.extend_from_slice(&QBZ_INIT_UUID);
+        assert!(parse_init_segment(&seg).is_err());
+    }
+
+    #[test]
+    fn truncated_segment_table_is_an_error() {
+        let mut p = vec![0u8; 26];
+        p.extend_from_slice(&4u16.to_be_bytes());
+        p.extend_from_slice(b"fLaC");
+        p.push(0); // key_id_len
+        p.extend_from_slice(&2u16.to_be_bytes()); // declares 2 entries
+        p.extend_from_slice(&[0u8; 8]); // only 1 entry present
+        let mut uuid_payload = QBZ_INIT_UUID.to_vec();
+        uuid_payload.extend_from_slice(&p);
+        let seg = bx(b"uuid", &uuid_payload);
+        assert!(parse_init_segment(&seg).is_err());
     }
 }

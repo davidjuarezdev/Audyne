@@ -11,6 +11,7 @@ use crate::{cmaf, crypto};
 use anyhow::{Context, Result, bail};
 use reqwest::header::RANGE;
 use serde_json::Value;
+use std::io::Read;
 use std::path::PathBuf;
 
 pub struct Row {
@@ -18,7 +19,33 @@ pub struct Row {
     pub format_id: u32,
     pub status: u16,
     pub works: bool,
+    /// Format Qobuz actually served, when it differs from the one requested.
+    pub served_as: Option<u64>,
     pub detail: String,
+}
+
+impl Row {
+    fn failed(route: &'static str, format_id: u32, status: u16, detail: String) -> Self {
+        Self {
+            route,
+            format_id,
+            status,
+            works: false,
+            served_as: None,
+            detail,
+        }
+    }
+}
+
+/// Reqwest errors carry the request URL, which for media URLs holds signed query values.
+fn no_url(e: reqwest::Error) -> reqwest::Error {
+    e.without_url()
+}
+
+fn served_as(requested: u32, v: &Value) -> Option<u64> {
+    v["format_id"]
+        .as_u64()
+        .filter(|&f| f != u64::from(requested))
 }
 
 // ---------------- legacy ----------------
@@ -55,55 +82,79 @@ fn get_file_url(
 
 pub fn legacy(api: &mut Api, bundle: &Bundle, track: &str, formats: &[u32]) -> Result<Vec<Row>> {
     println!("\n== Legacy route: track/getFileUrl ==");
-    // 1. Find the region secret that signs for this account (try each with MP3).
+    // 1. Find the region secret that signs for this account. Try each secret against
+    //    each requested format, so one format being denied can't hide the others.
     let mut active = None;
     let mut statuses = Vec::new();
-    for (tz, secret) in &bundle.secrets {
-        let r = get_file_url(api, &format!("legacy-secret-{tz}"), track, 5, secret)?;
-        println!("  secret {tz:<12} -> HTTP {}", r.status);
-        statuses.push(r.status);
-        if r.ok() && r.json().is_some_and(|v| v["url"].is_string()) {
-            active = Some(secret.clone());
-            break;
+    'search: for (tz, secret) in &bundle.secrets {
+        for &fmt in formats {
+            match get_file_url(
+                api,
+                &format!("legacy-secret-{tz}-fmt{fmt}"),
+                track,
+                fmt,
+                secret,
+            ) {
+                Ok(r) => {
+                    println!("  secret {tz:<12} fmt {fmt:<3} -> HTTP {}", r.status);
+                    statuses.push(r.status);
+                    if r.ok() && r.json().is_some_and(|v| v["url"].is_string()) {
+                        active = Some(secret.clone());
+                        break 'search;
+                    }
+                }
+                Err(e) => {
+                    println!("  secret {tz:<12} fmt {fmt:<3} -> {e:#}");
+                    statuses.push(0);
+                }
+            }
         }
     }
     let Some(secret) = active else {
-        let s = statuses.first().copied().unwrap_or(0);
-        let why = match s {
-            410 => "HTTP 410 Gone: this endpoint looks retired for this app id",
-            400 => "HTTP 400: signature rejected by every secret (secrets or regex outdated)",
-            401 | 403 => "auth rejected: token or app id not accepted here",
-            0 => "no region secrets were scraped from the bundle",
-            _ => "no secret produced a URL",
+        let first = statuses.first().copied().unwrap_or(0);
+        let why = if bundle.secrets.is_empty() {
+            "no region secrets were scraped from the bundle".to_string()
+        } else if statuses.iter().all(|&s| s == first) {
+            match first {
+                410 => {
+                    "every attempt got HTTP 410 Gone: endpoint looks retired for this app id".into()
+                }
+                400 => {
+                    "every attempt got HTTP 400: signatures rejected (secrets or regex outdated)"
+                        .into()
+                }
+                401 | 403 => "every attempt was refused: token or app id not accepted here".into(),
+                0 => "every attempt failed with a network error".into(),
+                s => format!("every attempt got HTTP {s} without a URL"),
+            }
+        } else {
+            format!("no secret produced a URL (statuses seen: {statuses:?})")
         };
         return Ok(formats
             .iter()
-            .map(|&f| Row {
-                route: "legacy",
-                format_id: f,
-                status: s,
-                works: false,
-                detail: why.to_string(),
-            })
+            .map(|&f| Row::failed("legacy", f, first, why.clone()))
             .collect());
     };
 
     // 2. Try every format with the active secret.
     let mut rows = Vec::new();
     for &fmt in formats {
-        let r = get_file_url(api, &format!("legacy-fmt{fmt}"), track, fmt, &secret)?;
-        let mut row = Row {
-            route: "legacy",
-            format_id: fmt,
-            status: r.status,
-            works: false,
-            detail: short(&r.body),
+        let r = match get_file_url(api, &format!("legacy-fmt{fmt}"), track, fmt, &secret) {
+            Ok(r) => r,
+            Err(e) => {
+                let row = Row::failed("legacy", fmt, 0, format!("{e:#}"));
+                println!("  fmt {fmt:<3} -> {}", row.detail);
+                rows.push(row);
+                continue;
+            }
         };
+        let mut row = Row::failed("legacy", fmt, r.status, short(&r.body));
         if let Some(v) = r.json() {
             if let Some(url) = v["url"].as_str() {
                 let sample = v["sample"].as_bool().unwrap_or(false);
-                let magic = sniff(api, url).unwrap_or_else(|e| format!("fetch failed: {e}"));
+                let magic = sniff(api, url).unwrap_or_else(|e| format!("fetch failed: {e:#}"));
                 row.works = !sample && (magic == "FLAC" || magic == "MP3");
+                row.served_as = served_as(fmt, &v);
                 row.detail = format!(
                     "got fmt {} {}bit/{}kHz{}, file starts as {magic}{}",
                     v["format_id"],
@@ -124,14 +175,17 @@ pub fn legacy(api: &mut Api, bundle: &Bundle, track: &str, formats: &[u32]) -> R
 
 /// Fetch the first bytes of a direct file URL and identify the container.
 fn sniff(api: &Api, url: &str) -> Result<String> {
-    let bytes = api
+    let resp = api
         .http
         .get(url)
         .header(RANGE, "bytes=0-15")
-        .send()?
-        .error_for_status()?
-        .bytes()?;
-    Ok(match bytes.as_ref() {
+        .send()
+        .and_then(|r| r.error_for_status())
+        .map_err(no_url)?;
+    // Read at most 16 bytes even if the server ignores Range and sends the whole file.
+    let mut bytes = Vec::with_capacity(16);
+    resp.take(16).read_to_end(&mut bytes)?;
+    Ok(match bytes.as_slice() {
         [b'f', b'L', b'a', b'C', ..] => "FLAC".into(),
         [b'I', b'D', b'3', ..] | [0xFF, 0xFB | 0xF3 | 0xF2, ..] => "MP3".into(),
         other => format!("unknown {:02x?}", &other[..other.len().min(8)]),
@@ -216,21 +270,31 @@ pub fn session_route(
             println!("  session/start -> FAILED: {e:#}");
             return Ok(formats
                 .iter()
-                .map(|&f| Row {
-                    route: "session",
-                    format_id: f,
-                    status: 0,
-                    works: false,
-                    detail: format!("session/start failed: {e:#}"),
+                .map(|&f| Row::failed("session", f, 0, format!("session/start failed: {e:#}")))
+                .collect());
+        }
+    };
+    let session_key = match session
+        .infos
+        .as_deref()
+        .map(crypto::derive_session_key)
+        .transpose()
+    {
+        Ok(k) => k,
+        Err(e) => {
+            return Ok(formats
+                .iter()
+                .map(|&f| {
+                    Row::failed(
+                        "session",
+                        f,
+                        0,
+                        format!("session key derivation failed: {e:#}"),
+                    )
                 })
                 .collect());
         }
     };
-    let session_key = session
-        .infos
-        .as_deref()
-        .map(crypto::derive_session_key)
-        .transpose()?;
 
     let mut rows = Vec::new();
     let mut best: Option<(u32, FileUrl)> = None;
@@ -253,14 +317,17 @@ pub fn session_route(
                 ("intent", "stream"),
             ],
             Some(&session.id),
-        )?;
-        let mut row = Row {
-            route: "session",
-            format_id: fmt,
-            status: r.status,
-            works: false,
-            detail: short(&r.body),
+        );
+        let r = match r {
+            Ok(r) => r,
+            Err(e) => {
+                let row = Row::failed("session", fmt, 0, format!("{e:#}"));
+                println!("  fmt {fmt:<3} -> {}", row.detail);
+                rows.push(row);
+                continue;
+            }
         };
+        let mut row = Row::failed("session", fmt, r.status, short(&r.body));
         if let Some(v) = r.json().filter(|_| r.ok()) {
             if let Some(tpl) = v["url_template"].as_str() {
                 let fu = FileUrl {
@@ -268,12 +335,15 @@ pub fn session_route(
                     key: v["key"].as_str().map(str::to_string),
                     n_segments: v["n_segments"].as_u64().unwrap_or(0),
                 };
-                let check = verify_segments(api, &fu, session_key.as_ref());
+                let mime = v["mime_type"].as_str().unwrap_or("?");
+                let is_flac = mime.contains("flac");
+                let check = verify_segments(api, &fu, session_key.as_ref(), is_flac);
                 row.works = check.is_ok();
+                row.served_as = served_as(fmt, &v);
                 row.detail = format!(
                     "got fmt {} {} {}Hz, {} segments, key={}; {}{}",
                     v["format_id"],
-                    v["mime_type"].as_str().unwrap_or("?"),
+                    mime,
                     v["sampling_rate"],
                     fu.n_segments,
                     if fu.key.is_some() { "yes" } else { "no" },
@@ -283,7 +353,7 @@ pub fn session_route(
                     },
                     restrictions(&v),
                 );
-                if row.works && best.as_ref().is_none_or(|(b, _)| fmt > *b) {
+                if row.works && is_flac && best.as_ref().is_none_or(|(b, _)| fmt > *b) {
                     best = Some((fmt, fu));
                 }
             } else {
@@ -323,23 +393,44 @@ fn fetch_segment(api: &Api, fu: &FileUrl, n: u64) -> Result<Vec<u8>> {
     Ok(api
         .http
         .get(url)
-        .send()?
-        .error_for_status()
+        .send()
+        .and_then(|r| r.error_for_status())
+        .and_then(|r| r.bytes())
+        .map_err(no_url)
         .with_context(|| format!("segment {n}"))?
-        .bytes()?
         .to_vec())
 }
 
 /// Fetch segment 0 (init) and 1 (first audio), decrypt, and sanity-check the result.
-fn verify_segments(api: &Api, fu: &FileUrl, session_key: Option<&[u8; 16]>) -> Result<String> {
+/// Non-FLAC codecs (format 5 is MP3 inside MP4) only get a decrypt check, since the
+/// init parser and frame-sync check are FLAC-specific.
+fn verify_segments(
+    api: &Api,
+    fu: &FileUrl,
+    session_key: Option<&[u8; 16]>,
+    is_flac: bool,
+) -> Result<String> {
     let key = content_key(fu, session_key)?;
+    if !is_flac {
+        let seg1 = cmaf::decrypt_segment(&fetch_segment(api, fu, 1)?, &key)?;
+        if seg1.is_empty() {
+            bail!("segment 1 decrypted to 0 bytes");
+        }
+        return Ok(format!(
+            "segment 1 decrypted to {} bytes (non-FLAC codec, contents not validated)",
+            seg1.len()
+        ));
+    }
     let init = cmaf::parse_init_segment(&fetch_segment(api, fu, 0)?)?;
+    let expected = *init
+        .segment_lens
+        .first()
+        .context("init segment has an empty segment table")? as usize;
     let seg1 = cmaf::decrypt_segment(&fetch_segment(api, fu, 1)?, &key)?;
-    let expected = init.segment_lens.first().copied().unwrap_or(0) as usize;
     if !cmaf::starts_with_flac_frame_sync(&seg1) {
         bail!("segment 1 does not start with a FLAC frame sync after decryption");
     }
-    if expected != 0 && seg1.len() != expected {
+    if seg1.len() != expected {
         bail!(
             "segment 1 decrypted to {} bytes, init table says {expected}",
             seg1.len()
@@ -363,6 +454,9 @@ fn download_full(
     let key = content_key(fu, session_key)?;
     let init = cmaf::parse_init_segment(&fetch_segment(api, fu, 0)?)?;
     let n = init.segment_lens.len() as u64;
+    if n == 0 {
+        bail!("init segment has an empty segment table; refusing to write a header-only file");
+    }
     let mut out = init.flac_header.clone();
     for i in 1..=n {
         out.extend(cmaf::decrypt_segment(&fetch_segment(api, fu, i)?, &key)?);

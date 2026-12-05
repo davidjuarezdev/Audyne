@@ -68,6 +68,8 @@ impl Api {
             .headers(self.headers(session_id)?)
             .query(params)
             .send()
+            // The URL can hold the email and password hash (password login): strip it.
+            .map_err(|e| e.without_url())
             .with_context(|| format!("network error calling {endpoint}"))?;
         self.finish(name, endpoint, resp)
     }
@@ -84,6 +86,8 @@ impl Api {
             .headers(self.headers(None)?)
             .form(form)
             .send()
+            // The URL can hold the email and password hash (password login): strip it.
+            .map_err(|e| e.without_url())
             .with_context(|| format!("network error calling {endpoint}"))?;
         self.finish(name, endpoint, resp)
     }
@@ -95,7 +99,10 @@ impl Api {
         resp: reqwest::blocking::Response,
     ) -> Result<Reply> {
         let status = resp.status().as_u16();
-        let body = resp.text().unwrap_or_default();
+        let body = resp
+            .text()
+            .map_err(|e| e.without_url())
+            .with_context(|| format!("network error reading the {endpoint} response"))?;
         self.rec.save(name, endpoint, status, &body)?;
         Ok(Reply { status, body })
     }
@@ -171,8 +178,16 @@ pub fn login_oauth(api: &mut Api) -> Result<Login> {
         match listener.accept() {
             Ok((mut stream, _)) => {
                 stream.set_nonblocking(false)?;
+                // A stalled local connection must not block the deadline or later callbacks.
+                let left = deadline.saturating_duration_since(Instant::now());
+                stream.set_read_timeout(Some(
+                    left.min(Duration::from_secs(10))
+                        .max(Duration::from_millis(1)),
+                ))?;
                 let mut line = String::new();
-                BufReader::new(&stream).read_line(&mut line)?;
+                if BufReader::new(&stream).read_line(&mut line).is_err() {
+                    continue;
+                }
                 let code = line
                     .split_whitespace()
                     .nth(1)
