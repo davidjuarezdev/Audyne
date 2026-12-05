@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail};
 use reqwest::blocking::Client;
 use reqwest::header::{HeaderMap, HeaderValue};
 use serde_json::Value;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
@@ -178,16 +178,11 @@ pub fn login_oauth(api: &mut Api) -> Result<Login> {
         match listener.accept() {
             Ok((mut stream, _)) => {
                 stream.set_nonblocking(false)?;
-                // A stalled local connection must not block the deadline or later callbacks.
-                let left = deadline.saturating_duration_since(Instant::now());
-                stream.set_read_timeout(Some(
-                    left.min(Duration::from_secs(10))
-                        .max(Duration::from_millis(1)),
-                ))?;
-                let mut line = String::new();
-                if BufReader::new(&stream).read_line(&mut line).is_err() {
+                // Read the request line byte by byte against the absolute deadline, so a
+                // client that stalls or drips bytes can't hold the loop past it.
+                let Some(line) = read_request_line(&stream, deadline) else {
                     continue;
-                }
+                };
                 let code = line
                     .split_whitespace()
                     .nth(1)
@@ -239,6 +234,24 @@ pub fn login_oauth(api: &mut Api) -> Result<Login> {
     Ok(Login { token, user_id })
 }
 
+/// Read one HTTP request line (up to 8 KiB), giving up at `deadline`.
+fn read_request_line(mut stream: &std::net::TcpStream, deadline: Instant) -> Option<String> {
+    let mut buf = Vec::new();
+    let mut byte = [0u8; 1];
+    while buf.len() < 8192 {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        stream
+            .set_read_timeout(Some(left.max(Duration::from_millis(1))))
+            .ok()?;
+        match stream.read(&mut byte) {
+            Ok(1) if byte[0] == b'\n' => return String::from_utf8(buf).ok(),
+            Ok(1) => buf.push(byte[0]),
+            _ => return None,
+        }
+    }
+    None
+}
+
 /// Fetch the account's plan so the report can explain quality restrictions. Non-fatal.
 pub fn account_summary(api: &mut Api, user_id: Option<&str>) -> Option<String> {
     let token = api.token.clone()?;
@@ -271,5 +284,49 @@ pub fn short(s: &str) -> String {
         format!("{}…", &s[..end])
     } else {
         s.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpStream;
+
+    #[test]
+    fn dripping_client_cannot_outlast_the_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = std::thread::spawn(move || {
+            let mut s = TcpStream::connect(addr).unwrap();
+            // One byte every 50 ms, never a newline, for up to 2 s.
+            for _ in 0..40 {
+                if s.write_all(b"x").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let (stream, _) = listener.accept().unwrap();
+        let start = Instant::now();
+        let line = read_request_line(&stream, start + Duration::from_millis(300));
+        assert!(line.is_none());
+        assert!(start.elapsed() < Duration::from_millis(1000));
+        drop(stream);
+        client.join().unwrap();
+    }
+
+    #[test]
+    fn reads_a_complete_request_line() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = std::thread::spawn(move || {
+            let mut s = TcpStream::connect(addr).unwrap();
+            s.write_all(b"GET /?code_autorisation=abc HTTP/1.1\r\n")
+                .unwrap();
+        });
+        let (stream, _) = listener.accept().unwrap();
+        let line = read_request_line(&stream, Instant::now() + Duration::from_secs(2)).unwrap();
+        assert!(line.starts_with("GET /?code_autorisation=abc"));
+        client.join().unwrap();
     }
 }

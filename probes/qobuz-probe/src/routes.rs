@@ -86,6 +86,8 @@ pub fn legacy(api: &mut Api, bundle: &Bundle, track: &str, formats: &[u32]) -> R
     //    each requested format, so one format being denied can't hide the others.
     let mut active = None;
     let mut statuses = Vec::new();
+    // Last status seen per format, so each failed row reports its own result.
+    let mut by_format: std::collections::HashMap<u32, u16> = std::collections::HashMap::new();
     'search: for (tz, secret) in &bundle.secrets {
         for &fmt in formats {
             match get_file_url(
@@ -98,6 +100,7 @@ pub fn legacy(api: &mut Api, bundle: &Bundle, track: &str, formats: &[u32]) -> R
                 Ok(r) => {
                     println!("  secret {tz:<12} fmt {fmt:<3} -> HTTP {}", r.status);
                     statuses.push(r.status);
+                    by_format.insert(fmt, r.status);
                     if r.ok() && r.json().is_some_and(|v| v["url"].is_string()) {
                         active = Some(secret.clone());
                         break 'search;
@@ -106,6 +109,7 @@ pub fn legacy(api: &mut Api, bundle: &Bundle, track: &str, formats: &[u32]) -> R
                 Err(e) => {
                     println!("  secret {tz:<12} fmt {fmt:<3} -> {e:#}");
                     statuses.push(0);
+                    by_format.insert(fmt, 0);
                 }
             }
         }
@@ -132,7 +136,10 @@ pub fn legacy(api: &mut Api, bundle: &Bundle, track: &str, formats: &[u32]) -> R
         };
         return Ok(formats
             .iter()
-            .map(|&f| Row::failed("legacy", f, first, why.clone()))
+            .map(|&f| {
+                let status = by_format.get(&f).copied().unwrap_or(0);
+                Row::failed("legacy", f, status, why.clone())
+            })
             .collect());
     };
 
@@ -451,20 +458,37 @@ fn download_full(
     session_key: Option<&[u8; 16]>,
     path: &PathBuf,
 ) -> Result<usize> {
+    use std::io::Write;
     let key = content_key(fu, session_key)?;
     let init = cmaf::parse_init_segment(&fetch_segment(api, fu, 0)?)?;
-    let n = init.segment_lens.len() as u64;
+    let n = init.segment_lens.len();
     if n == 0 {
         bail!("init segment has an empty segment table; refusing to write a header-only file");
     }
-    let mut out = init.flac_header.clone();
-    for i in 1..=n {
-        out.extend(cmaf::decrypt_segment(&fetch_segment(api, fu, i)?, &key)?);
-        print!("\r  segment {i}/{n}");
-        let _ = std::io::Write::flush(&mut std::io::stdout());
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    // Stream to a temporary file so a long hi-res track never sits whole in memory, and
+    // rename only once every segment checked out.
+    let tmp = path.with_extension("flac.part");
+    let mut out = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+    out.write_all(&init.flac_header)?;
+    let mut written = init.flac_header.len();
+    for (i, &expected) in init.segment_lens.iter().enumerate() {
+        let seg_no = i as u64 + 1;
+        let plain = cmaf::decrypt_segment(&fetch_segment(api, fu, seg_no)?, &key)?;
+        if plain.len() != expected as usize {
+            bail!(
+                "segment {seg_no} decrypted to {} bytes, init table says {expected}",
+                plain.len()
+            );
+        }
+        out.write_all(&plain)?;
+        written += plain.len();
+        print!("\r  segment {seg_no}/{n}");
+        let _ = std::io::stdout().flush();
     }
     println!();
-    std::fs::create_dir_all(path.parent().unwrap())?;
-    std::fs::write(path, &out)?;
-    Ok(out.len())
+    out.flush()?;
+    drop(out);
+    std::fs::rename(&tmp, path)?;
+    Ok(written)
 }
