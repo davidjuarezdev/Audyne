@@ -1,0 +1,33 @@
+# Changelog
+
+Notable changes to Audyne, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There are no releases yet, so
+everything is under **Unreleased**, grouped by the date its pull request merged.
+
+How to add an entry: in the same pull request as the change, add one line under
+**Unreleased** in the right group (Added, Changed, Fixed, Removed, Security), with the PR
+number. Write it for a reader who wants to know what changed, not how.
+
+## [Unreleased]
+
+### Added
+- Project docs: charter, numbered requirements, decision records (ADRs 0001 to 0006),
+  README, this changelog and a contributing guide. (#5)
+- CI workflow: build, tests, `cargo fmt`, `cargo clippy` and `cargo audit` on every pull
+  request and push to `main`, on Linux and Windows; weekly audit. (#5)
+
+### Security
+- qobuz-probe: update `serde_json` 1.0.154 to 1.0.157 for RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0650. (#5)
+
+## 2026-12-05
+
+### Added
+- Claude Code GitHub workflows: `@claude` assistant and automatic PR review. (#3)
+- Phase 0 Qobuz stream probe (`probes/qobuz-probe`): tests both stream routes, saves
+  redacted fixtures, and can download a full track through qbz-1. (#2)
+
+## 2026-11-02
+
+### Removed
+- An unrelated "VaultDraft" project, reverted to leave the repository empty. (#1)

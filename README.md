@@ -1,0 +1,60 @@
+# Audyne
+
+[![CI](https://github.com/davidjuarezdev/Audyne/actions/workflows/ci.yml/badge.svg)](https://github.com/davidjuarezdev/Audyne/actions/workflows/ci.yml)
+
+A personal music downloader: a Rust core with one plugin per streaming service, and
+TypeScript user interfaces. It starts as a command-line tool and is planned to grow into a
+home server with a web UI (also used as a phone remote), a desktop app and a browser
+extension. Qobuz is the first service.
+
+**Personal use only.** Audyne runs on its owner's devices with his own service accounts. It is
+not published to any store and not distributed. See the [charter](docs/charter.md).
+
+## Status
+
+Phase 0 (research) is nearly done:
+
+- The Qobuz stream probe ([`probes/qobuz-probe`](probes/qobuz-probe)) proved both download
+  routes on a real account, including a full 24-bit/192 kHz track through the encrypted
+  qbz-1 stream.
+- The service plugin contract is in review in
+  [PR #4](https://github.com/davidjuarezdev/Audyne/pull/4).
+
+Next is Phase 1, the command-line MVP for Qobuz. The roadmap and its gates are in the
+[charter](docs/charter.md#success-criteria).
+
+## Repository layout
+
+| Path | What it holds |
+|---|---|
+| [`docs/`](docs/) | Charter, requirements, decision records (ADRs) and design docs |
+| [`probes/qobuz-probe/`](probes/qobuz-probe) | Phase 0 throwaway probe of Qobuz's stream routes |
+| `crates/` | The Rust workspace: core, plugin contract, service plugins (from PR #4 on) |
+| [`.github/workflows/`](.github/workflows) | CI and the Claude Code review workflows |
+
+## Building
+
+You need Rust (stable). On Windows you also need the MSVC Build Tools.
+
+```powershell
+cargo build                 # the workspace (once PR #4 has merged)
+cargo test
+```
+
+The probe is a separate project; see its [README](probes/qobuz-probe/README.md) for how to
+run it.
+
+## Documentation
+
+- [Charter](docs/charter.md): purpose, scope, success criteria, risks
+- [Requirements](docs/requirements.md): numbered requirements (R-xx) that work refers to
+- [Decision records](docs/adr/): why the project is built the way it is
+- [Contributing](CONTRIBUTING.md): the git workflow, CI, and how to propose a change
+- [Changelog](CHANGELOG.md)
+- [Architecture plan](https://claude.ai/artifact/3iHkWZ5RVhgoePEcJzjmCF) (a candidate plan,
+  not the source of truth)
+
+## License
+
+Code ported from qobine and streamrip is GPL-3.0, so Audyne is GPL-3.0-or-later (declared in
+each crate's `Cargo.toml`).
