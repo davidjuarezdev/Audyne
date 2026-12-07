@@ -141,14 +141,19 @@ impl ServiceSession for DemoSession {
         max_quality: Quality,
         route: RouteId,
     ) -> Result<DownloadPlan, ServiceError> {
+        // Like a track with no 24/192 master: served at 24/96 at most.
+        let quality = max_quality.min(Quality::HiRes96);
+        let (bits, rate) = if quality == Quality::HiRes96 {
+            (24, 96_000)
+        } else {
+            (16, 44_100)
+        };
         let flac = AudioFormat {
             codec: Codec::Flac,
             container: Container::Flac,
-            bit_depth: Some(24),
-            sample_rate_hz: Some(96_000),
+            bit_depth: Some(bits),
+            sample_rate_hz: Some(rate),
         };
-        // Like a track with no 24/192 master: served at 24/96 at most.
-        let quality = max_quality.min(Quality::HiRes96);
         let resp = self.api(&format!("{route}/{track_id}")).await?;
         match resp.status {
             200 => {}
@@ -218,13 +223,22 @@ impl Decryptor for XorSegments {
 
 // ---------------------------------------------------------------- mini host
 
+/// A finished download: which route served it, what it is, and the plain bytes.
+#[derive(Debug)]
+struct Done {
+    route: RouteId,
+    quality: Quality,
+    format: AudioFormat,
+    bytes: Vec<u8>,
+}
+
 /// What the core's job engine will do, minus retries, rate limits, progress and disk.
 async fn run_download(
     http: &dyn HttpClient,
     session: &dyn ServiceSession,
     track_id: &str,
     max_quality: Quality,
-) -> Result<(RouteId, Quality, Vec<u8>), ServiceError> {
+) -> Result<Done, ServiceError> {
     let mut last_error = ServiceError::RouteFailed("no routes".into());
     for route in session.routes() {
         let result = match session.plan(track_id, max_quality, route).await {
@@ -240,10 +254,7 @@ async fn run_download(
     Err(last_error)
 }
 
-async fn execute(
-    http: &dyn HttpClient,
-    plan: DownloadPlan,
-) -> Result<(RouteId, Quality, Vec<u8>), ServiceError> {
+async fn execute(http: &dyn HttpClient, plan: DownloadPlan) -> Result<Done, ServiceError> {
     let (requests, mut decryptor) = match plan.source {
         Source::Direct {
             request, decryptor, ..
@@ -271,7 +282,12 @@ async fn execute(
     if let Some(d) = decryptor.as_mut() {
         out.extend(d.finish()?);
     }
-    Ok((plan.route, plan.quality, out))
+    Ok(Done {
+        route: plan.route,
+        quality: plan.quality,
+        format: plan.format,
+        bytes: out,
+    })
 }
 
 fn scrambled(bytes: &[u8]) -> Vec<u8> {
@@ -315,13 +331,19 @@ async fn direct_route_is_used_when_it_works() {
     );
     let session = session_for(&http).await;
 
-    let (route, quality, bytes) = run_download(&*http, &*session, "7", Quality::HiRes192)
+    let done = run_download(&*http, &*session, "7", Quality::HiRes192)
         .await
         .unwrap();
 
-    assert_eq!(route, LEGACY);
-    assert_eq!(quality, Quality::HiRes96, "served below the tier asked for");
-    assert_eq!(bytes, AUDIO);
+    assert_eq!(done.route, LEGACY);
+    assert_eq!(
+        done.quality,
+        Quality::HiRes96,
+        "served below the tier asked for"
+    );
+    assert_eq!(done.format.bit_depth, Some(24));
+    assert_eq!(done.format.sample_rate_hz, Some(96_000));
+    assert_eq!(done.bytes, AUDIO);
 }
 
 #[tokio::test]
@@ -333,12 +355,19 @@ async fn retired_direct_route_falls_back_to_segments() {
     )));
     let session = session_for(&http).await;
 
-    let (route, _, bytes) = run_download(&*http, &*session, "7", Quality::Cd)
+    let done = run_download(&*http, &*session, "7", Quality::Cd)
         .await
         .unwrap();
 
-    assert_eq!(route, ENC);
-    assert_eq!(bytes, AUDIO, "segments decrypted and joined in order");
+    assert_eq!(done.route, ENC);
+    assert_eq!(done.quality, Quality::Cd);
+    assert_eq!(
+        done.format.bit_depth,
+        Some(16),
+        "format matches the tier served"
+    );
+    assert_eq!(done.format.sample_rate_hz, Some(44_100));
+    assert_eq!(done.bytes, AUDIO, "segments decrypted and joined in order");
 }
 
 #[tokio::test]
@@ -355,12 +384,12 @@ async fn failure_during_download_also_falls_back() {
     ));
     let session = session_for(&http).await;
 
-    let (route, _, bytes) = run_download(&*http, &*session, "7", Quality::Cd)
+    let done = run_download(&*http, &*session, "7", Quality::Cd)
         .await
         .unwrap();
 
-    assert_eq!(route, ENC);
-    assert_eq!(bytes, AUDIO);
+    assert_eq!(done.route, ENC);
+    assert_eq!(done.bytes, AUDIO);
 }
 
 #[tokio::test]
