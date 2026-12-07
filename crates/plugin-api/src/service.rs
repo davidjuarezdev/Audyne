@@ -12,6 +12,7 @@ use crate::plan::{DownloadPlan, RouteId};
 use crate::secret::Secret;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use std::sync::Arc;
 
 /// What a plugin is and what it can do. Interfaces read this to show or hide features.
@@ -47,7 +48,10 @@ pub enum LoginMethod {
 }
 
 /// What the user supplied to sign in.
-#[derive(Debug, Clone)]
+///
+/// `Debug` hides every secret: the password, the token, and the values of the browser
+/// redirect's query parameters (one of them is a one-time sign-in code).
+#[derive(Clone)]
 pub enum LoginInput {
     /// The query parameters of the redirect the browser sent to the host's localhost listener.
     /// The plugin knows which parameter holds its code.
@@ -60,6 +64,29 @@ pub enum LoginInput {
         password: Secret,
     },
     Token(Secret),
+}
+
+impl fmt::Debug for LoginInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BrowserRedirect {
+                redirect_uri,
+                query,
+            } => {
+                let names: Vec<&str> = query.iter().map(|(n, _)| n.as_str()).collect();
+                f.debug_struct("BrowserRedirect")
+                    .field("redirect_uri", redirect_uri)
+                    .field("query_names", &names)
+                    .finish()
+            }
+            Self::Password { username, password } => f
+                .debug_struct("Password")
+                .field("username", username)
+                .field("password", password)
+                .finish(),
+            Self::Token(token) => f.debug_tuple("Token").field(token).finish(),
+        }
+    }
 }
 
 /// The result of signing in. The host stores it in the OS keychain (never the config file)
@@ -145,4 +172,31 @@ pub trait ServiceSession: Send + Sync {
         max_quality: Quality,
         route: RouteId,
     ) -> Result<DownloadPlan, ServiceError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn login_input_debug_hides_the_browser_code() {
+        let input = LoginInput::BrowserRedirect {
+            redirect_uri: "http://localhost:1234".into(),
+            query: vec![("code_autorisation".into(), "one-time-code-123".into())],
+        };
+        let shown = format!("{input:?}");
+        assert!(shown.contains("code_autorisation"));
+        assert!(!shown.contains("one-time-code-123"));
+    }
+
+    #[test]
+    fn login_input_debug_hides_password_and_token() {
+        let password = LoginInput::Password {
+            username: "me@example.com".into(),
+            password: Secret::new("hunter2"),
+        };
+        let token = LoginInput::Token(Secret::new("tok-456"));
+        assert!(!format!("{password:?}").contains("hunter2"));
+        assert!(!format!("{token:?}").contains("tok-456"));
+    }
 }
