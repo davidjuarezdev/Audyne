@@ -75,7 +75,11 @@ impl fmt::Debug for LoginInput {
             } => {
                 let names: Vec<&str> = query.iter().map(|(n, _)| n.as_str()).collect();
                 f.debug_struct("BrowserRedirect")
-                    .field("redirect_uri", redirect_uri)
+                    // Without its query, in case a host passed the full callback URL.
+                    .field(
+                        "redirect_uri",
+                        &redirect_uri.split('?').next().unwrap_or_default(),
+                    )
                     .field("query_names", &names)
                     .finish()
             }
@@ -186,6 +190,17 @@ mod tests {
         };
         let shown = format!("{input:?}");
         assert!(shown.contains("code_autorisation"));
+        assert!(!shown.contains("one-time-code-123"));
+    }
+
+    #[test]
+    fn login_input_debug_hides_a_code_in_the_redirect_uri() {
+        let input = LoginInput::BrowserRedirect {
+            redirect_uri: "http://localhost:1234/?code_autorisation=one-time-code-123".into(),
+            query: Vec::new(),
+        };
+        let shown = format!("{input:?}");
+        assert!(shown.contains("http://localhost:1234/"));
         assert!(!shown.contains("one-time-code-123"));
     }
 
