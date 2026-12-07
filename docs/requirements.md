@@ -35,7 +35,7 @@ ID (for example "Implements R-11").
 | R-12 | Download a Qobuz playlist from its URL. | Should | 1 | Planned |
 | R-13 | Download an artist's discography and a label's releases from their URLs. | Could | 2 | Planned |
 | R-14 | Download at the highest quality available up to a ceiling the user sets: MP3 320, CD (16/44.1), hi-res up to 96 kHz, hi-res up to 192 kHz. When the service serves less than asked, record what was served; it is not an error. | Must | 1 | Planned |
-| R-15 | Support both Qobuz delivery routes, the plain file (`getFileUrl`) and the encrypted segmented stream (qbz-1). Try legacy first and fall back to qbz-1 automatically ([ADR 0004](adr/0004-qobuz-legacy-first-qbz1-fallback.md)). | Must | 1 | Proven in the probe |
+| R-15 | Support both Qobuz delivery routes, the plain file (`getFileUrl`) and the encrypted segmented stream (qbz-1). Try legacy first and fall back to qbz-1 automatically ([ADR 0004](adr/0004-qobuz-legacy-first-qbz1-fallback.md)). | Must | 1 | Planned (each route proven separately in the probe; the automatic fallback is not built or tested yet) |
 | R-16 | Decrypt qbz-1 streams into a valid FLAC file that plays start to finish. | Must | 1 | Proven in the probe |
 | R-17 | Record which route served each download. | Should | 1 | Planned |
 | R-18 | Write each file under a temporary name and rename it only when complete, so a failed download never leaves a broken file under the final name. | Must | 1 | Planned |
