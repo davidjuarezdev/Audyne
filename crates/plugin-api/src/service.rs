@@ -69,19 +69,13 @@ pub enum LoginInput {
 impl fmt::Debug for LoginInput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::BrowserRedirect {
-                redirect_uri,
-                query,
-            } => {
+            // The redirect URI is left out entirely: a host could pass the full callback
+            // URL, with a code in its query or a token in its fragment.
+            Self::BrowserRedirect { query, .. } => {
                 let names: Vec<&str> = query.iter().map(|(n, _)| n.as_str()).collect();
                 f.debug_struct("BrowserRedirect")
-                    // Without its query, in case a host passed the full callback URL.
-                    .field(
-                        "redirect_uri",
-                        &redirect_uri.split('?').next().unwrap_or_default(),
-                    )
                     .field("query_names", &names)
-                    .finish()
+                    .finish_non_exhaustive()
             }
             Self::Password { username, password } => f
                 .debug_struct("Password")
@@ -194,14 +188,17 @@ mod tests {
     }
 
     #[test]
-    fn login_input_debug_hides_a_code_in_the_redirect_uri() {
-        let input = LoginInput::BrowserRedirect {
-            redirect_uri: "http://localhost:1234/?code_autorisation=one-time-code-123".into(),
-            query: Vec::new(),
-        };
-        let shown = format!("{input:?}");
-        assert!(shown.contains("http://localhost:1234/"));
-        assert!(!shown.contains("one-time-code-123"));
+    fn login_input_debug_hides_secrets_in_the_redirect_uri() {
+        for uri in [
+            "http://localhost:1234/?code_autorisation=one-time-code-123",
+            "http://localhost:1234/#access_token=one-time-code-123",
+        ] {
+            let input = LoginInput::BrowserRedirect {
+                redirect_uri: uri.into(),
+                query: Vec::new(),
+            };
+            assert!(!format!("{input:?}").contains("one-time-code-123"), "{uri}");
+        }
     }
 
     #[test]
