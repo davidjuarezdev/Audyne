@@ -171,7 +171,7 @@ the charter and the requirements live in the project's Confluence space
   messages, and in branch names you choose. Jira then shows the branch, commits and PR on
   the issue, through the GitHub for Atlassian app (set up in
   [Recommended repository settings](#recommended-repository-settings-david-to-turn-on)).
-  A PR with no issue is fine for tiny fixes; anything bigger gets an issue first.
+  Every PR has an issue, even a one-line fix: a small Task or Bug takes seconds to create.
 - **New work found along the way** becomes a new issue in the backlog, not an addition to
   the current PR (see rule 2).
 
