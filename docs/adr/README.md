@@ -33,6 +33,7 @@ Statuses: Proposed · Accepted · Rejected · Deprecated · Superseded by NNNN.
 | [0004](0004-qobuz-legacy-first-qbz1-fallback.md) | Qobuz downloads try legacy `getFileUrl` first, then qbz-1 automatically | Accepted |
 | [0005](0005-main-known-good-branch-per-change.md) | `main` stays known-good; one short-lived branch and PR per piece of work | Accepted |
 | [0006](0006-injected-http-client.md) | Plugins call service APIs through an `HttpClient` the host injects | Accepted (PR #4) |
+| [0007](0007-pm-docs-in-confluence-work-in-jira.md) | Work is tracked in Jira; project-management docs live in Confluence | Proposed |
 
 Every decision here is open to challenge. Plans are stress-tested with models from other
 providers before they are committed to, and an ADR is the right place to record the outcome.

@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: YYYY-MM-DD
-- Requirements: R-xx, R-yy (from [requirements.md](../requirements.md), if any)
+- Requirements: R-xx, R-yy (from the Requirements page in Confluence, if any)
 - Related: PR #, other ADRs, design docs
 
 ## Context

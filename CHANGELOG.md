@@ -19,6 +19,9 @@ number. Write it for a reader who wants to know what changed, not how.
   request and push to `main`, on Linux and Windows; weekly audit. (#5)
 
 ### Changed
+- Work is tracked in Jira and the charter and requirements moved to Confluence; ADR 0007
+  records the split, and CONTRIBUTING describes the Jira workflow and issue-key convention.
+  (AUD-34)
 - ADR 0006 (plugins call APIs through a host-injected `HttpClient`) accepted with PR #4;
   ADR 0002 amended to match. (#5)
 
