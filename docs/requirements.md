@@ -93,7 +93,7 @@ ID (for example "Implements R-11").
 
 | ID | Requirement | Priority | Phase | Status |
 |---|---|---|---|---|
-| R-80 | Every pull request passes CI before merging: build, tests, `cargo fmt --check` and `cargo clippy` with warnings as errors. `cargo audit` runs on every pull request and weekly; a failing audit is fixed in its own pull request rather than blocking unrelated work. | Must | All | Done (PR #5) |
+| R-80 | Every pull request passes CI before merging: build, tests, `cargo fmt --check` and `cargo clippy` with warnings as errors. `cargo audit` runs on every pull request and weekly; an audit failure caused by a new advisory for a dependency the pull request did not change is fixed in its own pull request rather than blocking unrelated work. | Must | All | Done (PR #5) |
 | R-81 | Plugin tests run offline against recorded, redacted API responses, so CI needs no service account. | Must | All | In progress (contract tests in PR #4) |
 | R-82 | The code builds and its tests pass on Windows and Linux. | Must | All | Done (PR #5) |
 | R-83 | TypeScript types for the UIs are generated from the Rust models, not copied by hand. | Should | 2 | Planned |

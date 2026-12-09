@@ -10,8 +10,10 @@ workflow is in [ADR 0005](docs/adr/0005-main-known-good-branch-per-change.md).
    commits to it directly.
 2. **One piece of work = one branch = one pull request (PR).** Branches are short-lived:
    hours or days, not weeks.
-3. **CI must pass before you merge.** The one exception is a failing `cargo audit`, which
-   gets its own fix PR instead of blocking unrelated work (R-80). See [CI](#ci) below.
+3. **CI must pass before you merge.** The one exception is a failing `cargo audit` caused
+   by a newly published advisory for a dependency this PR did not touch: that gets its own
+   fix PR instead of blocking unrelated work (R-80). If this PR added or updated the
+   flagged dependency, fix it here. See [CI](#ci) below.
 4. **Never commit secrets:** tokens, passwords, cookies, session IDs, keys, or unredacted
    API responses. If one slips in, change the password or revoke the token first, then
    clean up.
@@ -100,12 +102,15 @@ GitKraken: in the left panel, hover **PULL REQUESTS** and click **+**.
   that the change does what the spec says, and ask the AI "why" about anything surprising.
 - Wait for the checks at the bottom of the **Conversation** tab to go green. If one fails,
   click **Details** to see why, fix it on the same branch, commit and push again. The PR
-  updates by itself.
+  updates by itself. A red `Audit` check is the one exception in rule 3: read why it
+  failed, and if the flagged crate is not one this PR changed, merge anyway and fix the
+  advisory in its own PR.
 - The Claude review workflow also comments on the PR. Treat its comments as suggestions.
 
 ### 7. Merge
 
-When CI is green and you are happy, click **Merge pull request** (the "Create a merge
+When the Lint and Test checks are green (and Audit too, or its failure is unrelated, per
+rule 3) and you are happy, click **Merge pull request** (the "Create a merge
 commit" option, as used so far), then **Confirm merge**. Then click **Delete branch** on
 the PR page, unless GitHub already deleted it.
 
