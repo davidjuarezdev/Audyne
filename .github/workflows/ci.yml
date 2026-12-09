@@ -26,8 +26,9 @@ permissions:
   contents: read
 
 # A new push to the same branch cancels the run still going for the previous push.
+# The event name keeps the Monday audit-only run from cancelling a push's lint and tests.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:

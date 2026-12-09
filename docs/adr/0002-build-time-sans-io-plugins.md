@@ -1,7 +1,8 @@
 # 0002. Service plugins are build-time Rust crates that do no I/O; WebAssembly plugins are deferred
 
-- Status: Accepted (backfilled 2026-12-07; decided 2026-11-11). The "sans-IO" wording is
-  amended by [0006](0006-injected-http-client.md) if that ADR is accepted.
+- Status: Accepted (backfilled 2026-12-07; decided 2026-11-11). Amended by
+  [0006](0006-injected-http-client.md) (accepted 2026-12-09): plugins make API calls through a
+  host-injected `HttpClient` instead of strict sans-IO state machines. The rest stands.
 - Date: 2026-11-11
 - Requirements: R-60, R-61, R-62, R-81
 - Related: [Architecture plan](https://claude.ai/artifact/3iHkWZ5RVhgoePEcJzjmCF), "Plugin model" section
@@ -53,5 +54,6 @@ deferred; an external-process sidecar stays available for Python-only features.
   encryption trick never needs a core change.
 - Credentials are stored by the host in the OS keychain (R-31), never by the plugin.
 - Plugins declare capabilities (search, favorites, hi-res, lyrics) so each UI can adapt.
-- How strictly "no I/O" applies to API calls is reopened by
-  [0006](0006-injected-http-client.md).
+- How strictly "no I/O" applies to API calls is settled by
+  [0006](0006-injected-http-client.md): API calls go through the host's `HttpClient`;
+  plugins still never open a socket or file, and never fetch media bytes.

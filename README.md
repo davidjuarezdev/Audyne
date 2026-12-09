@@ -12,12 +12,13 @@ not published to any store and not distributed. See the [charter](docs/charter.m
 
 ## Status
 
-Phase 0 (research) is nearly done:
+Phase 0 (research) is done:
 
 - The Qobuz stream probe ([`probes/qobuz-probe`](probes/qobuz-probe)) proved both download
   routes on a real account, including a full 24-bit/192 kHz track through the encrypted
   qbz-1 stream.
-- The service plugin contract is in review in
+- The service plugin contract ([`crates/plugin-api`](crates/plugin-api), design in
+  [`docs/design/plugin-contract.md`](docs/design/plugin-contract.md)) merged in
   [PR #4](https://github.com/davidjuarezdev/Audyne/pull/4).
 
 Next is Phase 1, the command-line MVP for Qobuz. The roadmap and its gates are in the
@@ -29,7 +30,7 @@ Next is Phase 1, the command-line MVP for Qobuz. The roadmap and its gates are i
 |---|---|
 | [`docs/`](docs/) | Charter, requirements, decision records (ADRs) and design docs |
 | [`probes/qobuz-probe/`](probes/qobuz-probe) | Phase 0 throwaway probe of Qobuz's stream routes |
-| `crates/` | The Rust workspace: core, plugin contract, service plugins (from PR #4 on) |
+| [`crates/`](crates/) | The Rust workspace: the plugin contract now; core and service plugins next |
 | [`.github/workflows/`](.github/workflows) | CI and the Claude Code review workflows |
 
 ## Building
@@ -37,7 +38,7 @@ Next is Phase 1, the command-line MVP for Qobuz. The roadmap and its gates are i
 You need Rust (stable). On Windows you also need the MSVC Build Tools.
 
 ```powershell
-cargo build                 # the workspace (once PR #4 has merged)
+cargo build                 # the workspace
 cargo test
 ```
 

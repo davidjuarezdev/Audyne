@@ -10,7 +10,8 @@ workflow is in [ADR 0005](docs/adr/0005-main-known-good-branch-per-change.md).
    commits to it directly.
 2. **One piece of work = one branch = one pull request (PR).** Branches are short-lived:
    hours or days, not weeks.
-3. **CI must pass before you merge.** See [CI](#ci) below.
+3. **CI must pass before you merge.** The one exception is a failing `cargo audit`, which
+   gets its own fix PR instead of blocking unrelated work (R-80). See [CI](#ci) below.
 4. **Never commit secrets:** tokens, passwords, cookies, session IDs, keys, or unredacted
    API responses. If one slips in, change the password or revoke the token first, then
    clean up.
@@ -144,7 +145,7 @@ Before building a feature, write a short spec in `docs/design/<feature>.md` and 
 - **Acceptance criteria:** what must be true for it to count as done, ideally as tests.
 
 The spec is what you approve; the code is then checked against it. The plugin contract
-(`docs/design/plugin-contract.md`, PR #4) is the first example.
+([`docs/design/plugin-contract.md`](docs/design/plugin-contract.md)) is the first example.
 
 Write the tests first where that is cheap and valuable: parsing, request signing,
 decryption, the plugin contract. Use the redacted fixtures recorded by the probe as test
@@ -192,8 +193,8 @@ These are settings on GitHub, so they are changed by hand, not by a PR.
    (GitHub does not let you approve your own PR).
 6. Tick **Require status checks to pass**, click **Add checks**, and add the `Lint (...)`
    and `Test (...)` checks. They appear in the list only after CI has run once, so do this
-   after this PR's checks have run. Leave `Audit (...)` optional, so a newly published
-   advisory does not block unrelated work; fix it in its own PR instead.
+   after CI has run once. Leave `Audit (...)` optional, so a newly published advisory
+   does not block unrelated work; fix it in its own PR instead (as R-80 allows).
 7. Click **Create**.
 
 **Delete merged branches automatically:** **Settings** > **General**, under **Pull

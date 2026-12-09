@@ -82,8 +82,8 @@ ID (for example "Implements R-11").
 
 | ID | Requirement | Priority | Phase | Status |
 |---|---|---|---|---|
-| R-60 | Each service is a separate plugin behind one contract. Adding a service changes no core code beyond registering the plugin. | Must | 0 | In progress (PR #4) |
-| R-61 | Plugins never open network connections or files themselves; the host performs all network and disk I/O ([ADR 0002](adr/0002-build-time-sans-io-plugins.md), [ADR 0006](adr/0006-injected-http-client.md)). | Must | 0 | In progress (PR #4) |
+| R-60 | Each service is a separate plugin behind one contract. Adding a service changes no core code beyond registering the plugin. | Must | 0 | Contract done (PR #4); first plugin planned |
+| R-61 | Plugins never open network connections or files themselves; the host performs all network and disk I/O ([ADR 0002](adr/0002-build-time-sans-io-plugins.md), [ADR 0006](adr/0006-injected-http-client.md)). | Must | 0 | Contract done (PR #4); first plugin planned |
 | R-62 | Plugins declare their capabilities (search, favorites, lossless, hi-res, lyrics) so each interface can adapt. | Should | 1 | Planned |
 | R-63 | Parse service responses leniently: a missing or unknown field never crashes a download. | Must | 1 | Planned |
 | R-64 | Support Tidal, Deezer and SoundCloud as plugins. | Should | 2 | Planned |
@@ -93,7 +93,7 @@ ID (for example "Implements R-11").
 
 | ID | Requirement | Priority | Phase | Status |
 |---|---|---|---|---|
-| R-80 | Every pull request passes CI before merging: build, tests, `cargo fmt --check`, `cargo clippy` with warnings as errors, and `cargo audit`. | Must | All | In progress (this PR) |
-| R-81 | Plugin tests run offline against recorded, redacted API responses, so CI needs no service account. | Must | All | In progress (PR #4) |
-| R-82 | The code builds and its tests pass on Windows and Linux. | Must | All | In progress (this PR) |
+| R-80 | Every pull request passes CI before merging: build, tests, `cargo fmt --check` and `cargo clippy` with warnings as errors. `cargo audit` runs on every pull request and weekly; a failing audit is fixed in its own pull request rather than blocking unrelated work. | Must | All | Done (PR #5) |
+| R-81 | Plugin tests run offline against recorded, redacted API responses, so CI needs no service account. | Must | All | In progress (contract tests in PR #4) |
+| R-82 | The code builds and its tests pass on Windows and Linux. | Must | All | Done (PR #5) |
 | R-83 | TypeScript types for the UIs are generated from the Rust models, not copied by hand. | Should | 2 | Planned |

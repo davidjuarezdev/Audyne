@@ -39,7 +39,7 @@ The roadmap is gated: each phase ends at a gate that must pass before the next s
 
 | Phase | Delivers | Gate at the end | Status |
 |---|---|---|---|
-| 0. Research | Qobuz stream probe, API fixtures, plugin contract | **A:** a Qobuz download route is proven and the contract is drafted | Probe done (PR #2); contract in review (PR #4) |
+| 0. Research | Qobuz stream probe, API fixtures, plugin contract | **A:** a Qobuz download route is proven and the contract is drafted | Done: probe (PR #2), contract (PR #4) |
 | 1. CLI MVP | Core, tagger, download database, Qobuz plugin, CLI. Sized at 2 to 3 weeks | **B (go/no-go):** tags match today's tool tag by tag, and AI tools stay productive in Rust. If not, the core switches to TypeScript | Not started |
 | 2. Server | Other services, HTTP API and web UI, optional RYM sidecar | **C:** every service passes the recorded-response test suite | Not started |
 | 3. Desktop | Tauri 2 desktop app; browser extension as a remote | | Not started |

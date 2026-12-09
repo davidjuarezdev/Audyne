@@ -1,7 +1,7 @@
 # 0006. Plugins call service APIs through an `HttpClient` the host injects
 
-- Status: **Proposed** (2026-12-07, in [PR #4](https://github.com/davidjuarezdev/Audyne/pull/4))
-- Date: 2026-12-07
+- Status: Accepted (2026-12-09, when [PR #4](https://github.com/davidjuarezdev/Audyne/pull/4) merged; proposed 2026-12-07)
+- Date: 2026-12-09
 - Requirements: R-60, R-61, R-81
 - Related: amends [0002](0002-build-time-sans-io-plugins.md); design doc
   `docs/design/plugin-contract.md` and crate `crates/plugin-api`, both added by PR #4
@@ -26,7 +26,7 @@ named in [0001](0001-rust-core-typescript-uis.md).
 3. **Host injects an `HttpClient` trait.** Plugin code reads top to bottom with `.await`,
    and every API call still goes through the host's client.
 
-## Decision (proposed)
+## Decision
 
 We will pass plugins an `HttpClient` trait object owned by the host. Plugins make API
 calls only through it. Everything else from 0002 stays:
@@ -44,7 +44,5 @@ calls only through it. Everything else from 0002 stays:
 
 - Simpler plugin code; the contract is less "pure" than the plan's wording.
 - The host keeps one place for rate limiting, retries, proxies and logging.
-- This is a deliberate change from the plan, and worth stress-testing with other models
-  before PR #4 merges.
-- When PR #4 merges, set this ADR to Accepted (or Rejected, with the reason) and update
-  the status line of 0002.
+- This is a deliberate change from the plan's wording. If later stress-testing or the
+  Qobuz plugin shows it was the wrong call, supersede this ADR with a new one.
