@@ -1,0 +1,164 @@
+# Continuous integration for the Rust code (requirement R-80 in docs/requirements.md).
+#
+# Runs on every pull request and every push to main:
+#   lint   - cargo fmt --check and cargo clippy (warnings are errors), on Linux
+#   test   - cargo build and cargo test, on Linux and Windows
+#   audit  - cargo audit against the RustSec advisory database
+# The audit also runs every Monday, because a new advisory can appear without any code change.
+#
+# Each job runs once per Rust project in the repository (the matrix below):
+#   workspace    - the Cargo workspace at the repository root (crates/*). It is skipped
+#                  automatically until a root Cargo.toml exists (PR #4 adds it).
+#   qobuz-probe  - the Phase 0 probe, which lives outside the workspace on purpose.
+# To add another standalone project, add one entry to each matrix.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC: audit only
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to the same branch cancels the run still going for the previous push.
+# The event name keeps the Monday audit-only run from cancelling a push's lint and tests.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Lint (${{ matrix.project.name }})
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - { name: workspace, dir: "." }
+          - { name: qobuz-probe, dir: probes/qobuz-probe }
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.project.dir }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check for a Cargo project
+        id: detect
+        run: |
+          if [ -f Cargo.toml ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Cargo.toml in '${{ matrix.project.dir }}' yet; skipping."
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.detect.outputs.present == 'true'
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.detect.outputs.present == 'true'
+        with:
+          workspaces: "${{ matrix.project.dir }} -> target"
+          key: ${{ matrix.project.name }}
+
+      - name: cargo fmt
+        if: steps.detect.outputs.present == 'true'
+        run: cargo fmt --all --check
+
+      - name: cargo clippy
+        if: steps.detect.outputs.present == 'true'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: Test (${{ matrix.project.name }}, ${{ matrix.os }})
+    if: github.event_name != 'schedule'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        project:
+          - { name: workspace, dir: "." }
+          - { name: qobuz-probe, dir: probes/qobuz-probe }
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.project.dir }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check for a Cargo project
+        id: detect
+        run: |
+          if [ -f Cargo.toml ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Cargo.toml in '${{ matrix.project.dir }}' yet; skipping."
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.detect.outputs.present == 'true'
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.detect.outputs.present == 'true'
+        with:
+          workspaces: "${{ matrix.project.dir }} -> target"
+          key: ${{ matrix.project.name }}
+
+      - name: cargo build
+        if: steps.detect.outputs.present == 'true'
+        run: cargo build --workspace --all-targets --locked
+
+      - name: cargo test
+        if: steps.detect.outputs.present == 'true'
+        run: cargo test --workspace --locked
+
+  audit:
+    name: Audit (${{ matrix.project.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - { name: workspace, dir: "." }
+          - { name: qobuz-probe, dir: probes/qobuz-probe }
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.project.dir }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check for a Cargo lockfile
+        id: detect
+        run: |
+          if [ -f Cargo.lock ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Cargo.lock in '${{ matrix.project.dir }}' yet; skipping."
+          fi
+
+      - uses: taiki-e/install-action@v2
+        if: steps.detect.outputs.present == 'true'
+        with:
+          tool: cargo-audit
+
+      # Fails on known vulnerabilities. "Unmaintained" and "yanked" notices are printed
+      # as warnings but do not fail the job.
+      - name: cargo audit
+        if: steps.detect.outputs.present == 'true'
+        run: cargo audit
