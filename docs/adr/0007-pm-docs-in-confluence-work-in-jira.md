@@ -1,6 +1,6 @@
 # 0007. Track work in Jira and keep project-management docs in Confluence
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-09
 - Requirements: none
 - Related: [CONTRIBUTING.md](../../CONTRIBUTING.md), Jira issue AUD-34
