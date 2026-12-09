@@ -1,0 +1,11 @@
+# Audyne Rust workspace. Each folder under crates/ is one small library.
+# The Phase 0 probe is a standalone throwaway tool, so it stays outside the workspace.
+[workspace]
+resolver = "3"
+members = ["crates/plugin-api"]
+exclude = ["probes/qobuz-probe"]
+
+[workspace.package]
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
