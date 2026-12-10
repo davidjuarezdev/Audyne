@@ -8,8 +8,9 @@ workflow is in [ADR 0005](docs/adr/0005-main-known-good-branch-per-change.md).
 
 1. **`main` is always known-good.** It builds, its tests pass, and CI is green. Nobody
    commits to it directly.
-2. **One piece of work = one branch = one pull request (PR).** Branches are short-lived:
-   hours or days, not weeks.
+2. **One piece of work = one Jira issue = one branch = one pull request (PR).** Branches
+   are short-lived: hours or days, not weeks. The issue key (for example `AUD-12`) starts
+   the PR title (see [Tracking work in Jira](#tracking-work-in-jira)).
 3. **CI must pass before you merge.** The one exception is a failing `cargo audit` caused
    by a newly published advisory for a dependency this PR did not touch: that gets its own
    fix PR instead of blocking unrelated work (R-80). If this PR added or updated the
@@ -33,6 +34,11 @@ workflow is in [ADR 0005](docs/adr/0005-main-known-good-branch-per-change.md).
 | Switch (checkout) | Change which branch your files show. |
 | Pull request (PR) | A request on GitHub to merge a branch into `main`. It shows the diff, CI results and review comments. |
 | Merge | Bring a branch's commits into `main`. |
+| Issue (work item) | One piece of work in Jira, with a key such as `AUD-12`. Types: Epic, Story, Task, Bug. |
+| Epic | A large piece of work made of several stories, for example "Qobuz plugin". |
+| Story | A piece of work that delivers something you can see, usually one requirement (R-xx). |
+| Sprint | A fixed two-week period with a chosen set of issues and a goal. |
+| Release (version) | A phase of the roadmap, for example "Phase 1 - CLI MVP". Issues name it as their fix version. |
 
 ## The workflow, step by step
 
@@ -51,11 +57,13 @@ the toolbar.
 
 ### 2. Create a branch for the work
 
-Name it after the work, in lowercase with dashes, for example `qobuz-plugin` or
-`fix-album-order`. (Branches made by Claude start with `claude/`.)
+Name it after the Jira issue: the key, then a few words in lowercase with dashes, for
+example `AUD-9-album-download`. The key in the name links the branch to the issue.
+(Branches made by Claude start with `claude/` and cannot carry the key, which is why the
+PR title must.)
 
 ```powershell
-git switch -c qobuz-plugin
+git switch -c AUD-9-album-download
 ```
 
 GitKraken: click **Branch** in the toolbar, type the name, press Enter. GitKraken switches
@@ -63,14 +71,14 @@ to the new branch.
 
 ### 3. Make changes and commit them
 
-Commit small, working steps. The message's first line says what the commit does, in the
-imperative ("Add album download", not "Added..."), under about 70 characters. Mention
-requirement IDs where it helps ("Add album download (R-11)").
+Commit small, working steps. The message's first line starts with the Jira key, then says
+what the commit does, in the imperative ("Add album download", not "Added..."), under about
+70 characters. Mention requirement IDs where it helps ("AUD-9 Add album download (R-11)").
 
 ```powershell
 git status                     # what changed
 git add .                      # stage everything shown
-git commit -m "Add album download (R-11)"
+git commit -m "AUD-9 Add album download (R-11)"
 ```
 
 GitKraken: the right-hand panel lists changed files. Click **Stage all changes**, type the
@@ -81,7 +89,7 @@ Before committing Rust code, run the same checks as CI (see [CI](#ci)).
 ### 4. Push the branch to GitHub
 
 ```powershell
-git push -u origin qobuz-plugin   # the first time; later just: git push
+git push -u origin AUD-9-album-download   # the first time; later just: git push
 ```
 
 GitKraken: click **Push** in the toolbar. The first time, it asks which remote; accept
@@ -90,8 +98,9 @@ GitKraken: click **Push** in the toolbar. The first time, it asks which remote; 
 ### 5. Open a pull request
 
 On GitHub, a yellow banner offers **Compare & pull request** for a branch you just pushed.
-Click it, check that the base is `main`, write what the PR does and why, list the
-requirement IDs it implements, and click **Create pull request**. Open it as a **draft** if
+Click it, check that the base is `main`, start the title with the Jira key
+(`AUD-9: Download Qobuz albums`), write what the PR does and why, list the requirement IDs
+it implements, and click **Create pull request**. Open it as a **draft** if
 it is not ready for review yet.
 
 GitKraken: in the left panel, hover **PULL REQUESTS** and click **+**.
@@ -112,14 +121,15 @@ GitKraken: in the left panel, hover **PULL REQUESTS** and click **+**.
 When the Lint and Test checks are green (and Audit too, or its failure is unrelated, per
 rule 3) and you are happy, click **Merge pull request** (the "Create a merge
 commit" option, as used so far), then **Confirm merge**. Then click **Delete branch** on
-the PR page, unless GitHub already deleted it.
+the PR page, unless GitHub already deleted it, and move the Jira issue to **Done** if Jira
+has not done it for you.
 
 ### 8. Clean up locally
 
 ```powershell
 git switch main
 git pull                     # brings in the merge
-git branch -d qobuz-plugin   # deletes your local copy of the branch
+git branch -d AUD-9-album-download   # deletes your local copy of the branch
 git fetch --prune            # forgets branches deleted on GitHub
 ```
 
@@ -141,11 +151,35 @@ git push
 If git reports a **conflict**, it marks the clashing lines in the file. GitKraken shows a
 conflict editor where you pick which side to keep. When unsure, ask Claude to resolve it.
 
+## Tracking work in Jira
+
+Work is planned and tracked on the
+[AUD board in Jira](https://davidjuarez.atlassian.net/jira/software/projects/AUD/boards/1);
+the charter and the requirements live in the project's Confluence space
+([ADR 0007](docs/adr/0007-pm-docs-in-confluence-work-in-jira.md)).
+
+- **Hierarchy.** Releases are the roadmap's phases. Epics are feature areas, such as
+  "Qobuz plugin". Stories sit under an epic, one per requirement, with the R-ID at the start
+  of the summary ("R-11 Download a Qobuz album"). Tasks are work that is not a requirement
+  (tooling, docs, reviews); Bugs are defects.
+- **Sprints.** Two weeks. At the start, pull issues from the top of the backlog into the
+  sprint and set a goal. At the end, complete the sprint, write a short status report and a
+  retrospective in Confluence, and plan the next one.
+- **Statuses.** To Do, In Progress, Done. Move an issue to In Progress when you start it and
+  to Done when its PR merges.
+- **The key links everything.** Put the issue key at the start of the PR title and of commit
+  messages, and in branch names you choose. Jira then shows the branch, commits and PR on
+  the issue, through the GitHub for Atlassian app (set up in
+  [Recommended repository settings](#recommended-repository-settings-david-to-turn-on)).
+  Every PR has an issue, even a one-line fix: a small Task or Bug takes seconds to create.
+- **New work found along the way** becomes a new issue in the backlog, not an addition to
+  the current PR (see rule 2).
+
 ## Spec first for features
 
 Before building a feature, write a short spec in `docs/design/<feature>.md` and review it:
 
-- **Requirements:** which R-IDs from [requirements.md](docs/requirements.md) it covers.
+- **Requirements:** which R-IDs from the [Requirements page](https://davidjuarez.atlassian.net/wiki/spaces/AUD/pages/3342337/Requirements) it covers.
 - **Interface:** the types, functions or commands it adds, in plain words or signatures.
 - **Acceptance criteria:** what must be true for it to count as done, ideally as tests.
 
@@ -204,3 +238,16 @@ These are settings on GitHub, so they are changed by hand, not by a PR.
 
 **Delete merged branches automatically:** **Settings** > **General**, under **Pull
 Requests**, tick **Automatically delete head branches**.
+
+**Connect Jira to GitHub** so issues show their branches, commits and PRs:
+
+1. In Jira, click **Apps**, then **Explore more apps**. Search for **GitHub for Atlassian**
+   (by Atlassian, free), open it, and click **Get app**, then **Get it now**.
+2. When it is installed, click **Get started**, then **Continue**, choose **GitHub Cloud**,
+   and click **Next**. Sign in to GitHub when asked.
+3. `davidjuarezdev` is a personal account, so it is not listed yet: click **Select an
+   organization in GitHub**, pick **davidjuarezdev**, choose **Only select repositories** >
+   **Audyne**, and click **Install**. Back in Jira, click **Connect** next to it.
+4. Choose whether Rovo (Atlassian's AI) may search the GitHub data, then click **Next**.
+   Jira backfills the history in a few minutes. Check under **Apps** > **Manage your apps**
+   > **GitHub for Atlassian** that the account is listed.

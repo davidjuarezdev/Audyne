@@ -1,4 +1,4 @@
-# Continuous integration for the Rust code (requirement R-80 in docs/requirements.md).
+# Continuous integration for the Rust code (requirement R-80 on the Requirements page in Confluence).
 #
 # Runs on every pull request and every push to main:
 #   lint   - cargo fmt --check and cargo clippy (warnings are errors), on Linux
