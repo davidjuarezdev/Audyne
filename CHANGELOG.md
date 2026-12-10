@@ -22,6 +22,8 @@ number. Write it for a reader who wants to know what changed, not how.
 - Work is tracked in Jira and the charter and requirements moved to Confluence; ADR 0007
   records the split, and CONTRIBUTING describes the Jira workflow and issue-key convention.
   (#7)
+- CONTRIBUTING describes the Jira **In Review** status: an issue moves there when its PR
+  is ready for review. (#PR)
 - ADR 0006 (plugins call APIs through a host-injected `HttpClient`) accepted with PR #4;
   ADR 0002 amended to match. (#5)
 

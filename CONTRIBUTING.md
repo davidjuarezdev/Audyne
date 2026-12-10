@@ -105,6 +105,10 @@ it is not ready for review yet.
 
 GitKraken: in the left panel, hover **PULL REQUESTS** and click **+**.
 
+When the PR is ready for review (opened normally, or a draft you have marked **Ready for
+review**), move its Jira issue to **In Review**. While it is a draft, the issue stays in
+In Progress.
+
 ### 6. Review and wait for CI
 
 - Read the **Files changed** tab. You do not need to understand every line of Rust; check
@@ -165,8 +169,10 @@ the charter and the requirements live in the project's Confluence space
 - **Sprints.** Two weeks. At the start, pull issues from the top of the backlog into the
   sprint and set a goal. At the end, complete the sprint, write a short status report and a
   retrospective in Confluence, and plan the next one.
-- **Statuses.** To Do, In Progress, Done. Move an issue to In Progress when you start it and
-  to Done when its PR merges.
+- **Statuses.** To Do, In Progress, In Review, Done. Move an issue to In Progress when you
+  start it, to In Review when its PR is ready for review (not while it is still a draft),
+  and to Done when the PR merges. If review sends the work back for big changes, move it
+  back to In Progress until the PR is ready again.
 - **The key links everything.** Put the issue key at the start of the PR title and of commit
   messages, and in branch names you choose. Jira then shows the branch, commits and PR on
   the issue, through the GitHub for Atlassian app (set up in
