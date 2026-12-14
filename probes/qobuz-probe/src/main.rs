@@ -135,6 +135,18 @@ fn run() -> Result<()> {
         println!("  account: {a}");
     }
 
+    // Track metadata, recorded only as a fixture for the plugin's tests (AUD-37).
+    println!("\n== Track lookup ==");
+    match api.get(
+        "track-get",
+        "track/get",
+        &[("track_id", args.track_id.as_str())],
+        None,
+    ) {
+        Ok(r) => println!("  track/get -> HTTP {}", r.status),
+        Err(e) => println!("  track/get FAILED: {e:#}"),
+    }
+
     let mut rows = Vec::new();
     if !args.skip_legacy {
         match &bundle {

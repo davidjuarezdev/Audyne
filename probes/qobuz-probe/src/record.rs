@@ -46,6 +46,9 @@ const USER_KEEP: &[&str] = &[
 /// Signed-URL query params whose values are harmless and useful to keep.
 const URL_KEEP_PARAMS: &[&str] = &["fmt", "profile", "segment", "format_id"];
 
+/// Where file/url's `url_template` puts the segment number. Kept wherever it appears.
+const SEGMENT_PLACEHOLDER: &str = "$SEGMENT$";
+
 pub fn redact(v: &Value) -> Value {
     match v {
         Value::Object(m) => {
@@ -81,7 +84,9 @@ pub fn redact_url(u: &str) -> String {
     let params: Vec<String> = query
         .split('&')
         .map(|kv| match kv.split_once('=') {
-            Some((k, v)) if URL_KEEP_PARAMS.contains(&k) => format!("{k}={v}"),
+            Some((k, v)) if URL_KEEP_PARAMS.contains(&k) || v == SEGMENT_PLACEHOLDER => {
+                format!("{k}={v}")
+            }
             Some((k, _)) => format!("{k}=<redacted>"),
             None => kv.to_string(),
         })
@@ -160,5 +165,15 @@ mod tests {
             "https://s.example/file?uid=<redacted>&fmt=6&hmac=<redacted>"
         );
         assert_eq!(r["track_id"], 123);
+    }
+
+    #[test]
+    fn keeps_the_segment_placeholder_in_url_templates() {
+        // file/url's url_template marks where the segment number goes. The placeholder is
+        // not a secret, and the plugin's tests need it to expand the template.
+        assert_eq!(
+            redact_url("https://s.example/file?uid=9&s=$SEGMENT$&hmac=zz"),
+            "https://s.example/file?uid=<redacted>&s=$SEGMENT$&hmac=<redacted>"
+        );
     }
 }
