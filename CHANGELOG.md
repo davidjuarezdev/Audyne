@@ -13,7 +13,7 @@ number. Write it for a reader who wants to know what changed, not how.
 ### Added
 - Qobuz plugin crate (`crates/qobuz`), with redacted Qobuz API responses as test
   fixtures and a test that fails if any fixture holds a token, signature, session id or
-  key. The probe now also records a track lookup. (#PR)
+  key. The probe now also records a track lookup. (#9)
 - Service plugin contract: the `plugin-api` crate (traits, download plans, route
   fallback, redacted secrets) and `docs/design/plugin-contract.md`. (#4)
 - Project docs: charter, numbered requirements, decision records (ADRs 0001 to 0006),
