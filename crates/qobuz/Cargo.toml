@@ -1,0 +1,13 @@
+[package]
+name = "audyne-qobuz"
+version = "0.1.0"
+description = "The Qobuz service plugin for Audyne: legacy getFileUrl first, qbz-1 as fallback."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+# Reads the recorded API responses in tests/fixtures.
+serde_json = "1"
