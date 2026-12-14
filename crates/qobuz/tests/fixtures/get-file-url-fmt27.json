@@ -1,0 +1,14 @@
+{
+  "body": {
+    "bit_depth": 24,
+    "blob": "<redacted>",
+    "duration": 290,
+    "format_id": 27,
+    "mime_type": "audio/flac",
+    "sampling_rate": 192,
+    "track_id": 394845155,
+    "url": "https://streaming-qobuz-std.akamaized.net/file?uid=<redacted>&eid=<redacted>&fmt=27&profile=raw&app_id=<redacted>&cid=<redacted>&etsp=<redacted>&hmac=<redacted>"
+  },
+  "endpoint": "track/getFileUrl",
+  "status": 200
+}

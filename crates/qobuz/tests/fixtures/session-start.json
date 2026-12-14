@@ -1,0 +1,10 @@
+{
+  "body": {
+    "expires_at": 1796497301,
+    "infos": "<redacted>",
+    "profile": "qbz-1",
+    "session_id": "<redacted>"
+  },
+  "endpoint": "session/start",
+  "status": 200
+}

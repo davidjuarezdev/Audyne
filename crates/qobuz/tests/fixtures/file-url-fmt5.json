@@ -1,0 +1,21 @@
+{
+  "body": {
+    "audio_file_id": 306069910,
+    "bits_depth": 16,
+    "blob": "<redacted>",
+    "duration": 290.8734693877551,
+    "file_type": "full",
+    "format_id": 5,
+    "key": "<redacted>",
+    "key_id": "01c2a7b8-bd2e-3624-2f6b-f6fe4adaf3ea",
+    "mime_type": "audio/mp4; codecs=\"mp4a.6B\"",
+    "n_channels": 2,
+    "n_samples": 12827520,
+    "n_segments": 30,
+    "sampling_rate": 44100,
+    "track_id": 394845155,
+    "url_template": "https://streaming-qobuz-sec.akamaized.net/file?uid=<redacted>&eid=<redacted>&fmt=5&fid=<redacted>&profile=sec-1&s=<redacted>&app_id=<redacted>&cid=<redacted>&etsp=<redacted>&hmac=<redacted>"
+  },
+  "endpoint": "file/url",
+  "status": 200
+}
