@@ -86,6 +86,20 @@ fn legacy_file_url_flags_a_preview() {
 }
 
 #[test]
+fn legacy_file_url_signature_never_shows_in_debug_output() {
+    let bytes = edited("get-file-url-fmt27.json", |b| {
+        b["url"] = json!("https://streaming.example/file?uid=made-up-uid&hmac=made-up-sig")
+    });
+    let file = parse::legacy_file(&bytes).unwrap();
+    let debug = format!("{file:?}");
+    assert!(debug.contains("https://streaming.example/file"), "{debug}");
+    assert!(!debug.contains("made-up-sig"), "{debug}");
+    assert!(!debug.contains("made-up-uid"), "{debug}");
+    // The field itself still holds the whole URL for the downloader.
+    assert!(file.url.ends_with("hmac=made-up-sig"));
+}
+
+#[test]
 fn legacy_file_url_without_a_url_is_a_parse_error() {
     let bytes = edited("get-file-url-fmt6.json", |b| {
         b.as_object_mut().unwrap().remove("url");
@@ -128,6 +142,31 @@ fn stream_session_id_never_shows_in_debug_output() {
 }
 
 #[test]
+fn stream_session_keeps_infos_for_the_decryptor() {
+    // The qbz-1 decryptor derives the session key from `infos` ("salt.info", both base64url).
+    let session = parse::stream_session(&body("session-start.json")).unwrap();
+    assert!(session.infos.is_some(), "the fixture records infos");
+
+    let bytes = edited("session-start.json", |b| {
+        b["infos"] = json!("made-up-salt.made-up-info")
+    });
+    let session = parse::stream_session(&bytes).unwrap();
+    assert_eq!(
+        session.infos.as_ref().unwrap().expose(),
+        "made-up-salt.made-up-info"
+    );
+    assert!(!format!("{session:?}").contains("made-up-salt"));
+}
+
+#[test]
+fn stream_session_without_infos_still_parses() {
+    let bytes = edited("session-start.json", |b| {
+        b.as_object_mut().unwrap().remove("infos");
+    });
+    assert!(parse::stream_session(&bytes).unwrap().infos.is_none());
+}
+
+#[test]
 fn stream_session_without_an_id_is_a_parse_error() {
     let bytes = edited("session-start.json", |b| b["session_id"] = Value::Null);
     let message = parse_message(parse::stream_session(&bytes));
@@ -162,6 +201,21 @@ fn segmented_file_key_never_shows_in_debug_output() {
     let file = parse::segmented_file(&bytes).unwrap();
     assert_eq!(file.key.as_ref().unwrap().expose(), "qbz-1.made-up-key");
     assert!(!format!("{file:?}").contains("made-up-key"));
+}
+
+#[test]
+fn segmented_file_url_signature_never_shows_in_debug_output() {
+    let bytes = edited("file-url-fmt27.json", |b| {
+        b["url_template"] = json!("https://streaming.example/$SEGMENT$?etsp=1&hmac=made-up-sig")
+    });
+    let file = parse::segmented_file(&bytes).unwrap();
+    let debug = format!("{file:?}");
+    assert!(
+        debug.contains("https://streaming.example/$SEGMENT$"),
+        "{debug}"
+    );
+    assert!(!debug.contains("made-up-sig"), "{debug}");
+    assert!(file.url_template.ends_with("hmac=made-up-sig"));
 }
 
 #[test]

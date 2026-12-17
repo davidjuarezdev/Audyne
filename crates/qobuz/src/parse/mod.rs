@@ -23,6 +23,7 @@ mod json;
 use audyne_plugin_api::{AlbumInfo, Artist, Quality, Secret, ServiceError, TrackInfo};
 use json::Node;
 use std::collections::BTreeMap;
+use std::fmt;
 
 // ------------------------------------------------------------- formats and quality
 
@@ -209,7 +210,9 @@ fn read_artist(node: &Node<'_>) -> Option<Artist> {
 // ------------------------------------------------------------- legacy route
 
 /// `track/getFileUrl`: one plain file (the legacy route).
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Its `Debug` output hides the URL's query string, which carries the signature.
+#[derive(Clone, PartialEq, Eq)]
 pub struct LegacyFile {
     pub track_id: String,
     pub format_id: u32,
@@ -226,6 +229,21 @@ pub struct LegacyFile {
 impl LegacyFile {
     pub fn quality(&self) -> Option<Quality> {
         quality_of_format(self.format_id)
+    }
+}
+
+impl fmt::Debug for LegacyFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LegacyFile")
+            .field("track_id", &self.track_id)
+            .field("format_id", &self.format_id)
+            .field("url", &SignedUrl(&self.url))
+            .field("mime_type", &self.mime_type)
+            .field("bit_depth", &self.bit_depth)
+            .field("sample_rate_hz", &self.sample_rate_hz)
+            .field("duration_secs", &self.duration_secs)
+            .field("sample", &self.sample)
+            .finish()
     }
 }
 
@@ -250,6 +268,9 @@ pub fn legacy_file(body: &[u8]) -> Result<LegacyFile, ServiceError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamSession {
     pub session_id: Secret,
+    /// `"salt.info"` (both base64url): the qbz-1 decryptor derives the session key from it.
+    /// Optional here so a parse never fails on it; the decryptor reports its absence.
+    pub infos: Option<Secret>,
     /// Unix seconds.
     pub expires_at_unix: Option<u64>,
     /// `"qbz-1"` so far.
@@ -261,13 +282,16 @@ pub fn stream_session(body: &[u8]) -> Result<StreamSession, ServiceError> {
     let root = doc.root();
     Ok(StreamSession {
         session_id: Secret::new(root.get("session_id").require_text()?),
+        infos: root.get("infos").text().map(Secret::new),
         expires_at_unix: root.get("expires_at").uint(),
         profile: root.get("profile").text(),
     })
 }
 
 /// `file/url`: an encrypted, segmented stream (the qbz-1 route).
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Its `Debug` output hides the URL template's query string, which carries the signature.
+#[derive(Clone, PartialEq, Eq)]
 pub struct SegmentedFile {
     pub track_id: String,
     pub format_id: u32,
@@ -288,6 +312,35 @@ pub struct SegmentedFile {
 impl SegmentedFile {
     pub fn quality(&self) -> Option<Quality> {
         quality_of_format(self.format_id)
+    }
+}
+
+impl fmt::Debug for SegmentedFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SegmentedFile")
+            .field("track_id", &self.track_id)
+            .field("format_id", &self.format_id)
+            .field("url_template", &SignedUrl(&self.url_template))
+            .field("n_segments", &self.n_segments)
+            .field("key", &self.key)
+            .field("key_id", &self.key_id)
+            .field("mime_type", &self.mime_type)
+            .field("bit_depth", &self.bit_depth)
+            .field("sample_rate_hz", &self.sample_rate_hz)
+            .field("duration_secs", &self.duration_secs)
+            .finish()
+    }
+}
+
+/// Prints a signed URL without its query string, so logs never carry a usable link.
+struct SignedUrl<'a>(&'a str);
+
+impl fmt::Debug for SignedUrl<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0.split_once('?') {
+            Some((base, _)) => write!(f, "\"{base}?<redacted>\""),
+            None => write!(f, "{:?}", self.0),
+        }
     }
 }
 
