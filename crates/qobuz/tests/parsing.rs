@@ -165,10 +165,11 @@ fn segmented_file_key_never_shows_in_debug_output() {
 }
 
 #[test]
-fn segmented_file_answers_the_segment_count_question() {
-    // An open question in docs/design/plugin-contract.md: is the segment count fixed? No.
+fn segmented_file_segment_count_differs_by_format() {
     // The same 290-second track has 30 segments in formats 5 and 27 but 29 in 6 and 7, so
-    // the count must be read from each file/url response, never assumed.
+    // the count must be read from each file/url response, never assumed. (Whether it
+    // includes the init segment, open question 1 in docs/design/plugin-contract.md, needs
+    // a live init segment to answer: Jira AUD-39.)
     for (fmt, expected) in [(5, 30), (6, 29), (7, 29), (27, 30)] {
         let file = parse::segmented_file(&body(&format!("file-url-fmt{fmt}.json"))).unwrap();
         assert_eq!(file.n_segments, expected, "format {fmt}");

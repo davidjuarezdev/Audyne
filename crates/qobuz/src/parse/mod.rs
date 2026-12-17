@@ -273,7 +273,8 @@ pub struct SegmentedFile {
     pub format_id: u32,
     /// Segment URL with a `$SEGMENT$` placeholder. Signed and short-lived.
     pub url_template: String,
-    /// Audio segments after the init segment.
+    /// Segment count as Qobuz reports it. It differs by format; whether it includes the
+    /// init segment is not confirmed yet (AUD-39).
     pub n_segments: u32,
     /// The wrapped track key. The decryptor unwraps it with the session's key.
     pub key: Option<Secret>,
