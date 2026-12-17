@@ -1,0 +1,44 @@
+{
+  "synthetic": "Hand-written, not recorded: the subscription lapsed before a signed-in probe run (AUD-39 records a real one). Field names follow public Qobuz clients.",
+  "endpoint": "track/get",
+  "status": 200,
+  "body": {
+    "id": 100000001,
+    "title": "Example Song",
+    "version": "Remastered 2011",
+    "work": null,
+    "duration": 245,
+    "track_number": 3,
+    "media_number": 1,
+    "isrc": "USXXX1100001",
+    "parental_warning": true,
+    "streamable": true,
+    "hires": true,
+    "hires_streamable": true,
+    "maximum_bit_depth": 24,
+    "maximum_sampling_rate": 96,
+    "copyright": "2011 Example Records",
+    "performer": { "id": 2000001, "name": "Example Artist" },
+    "composer": { "id": 2000002, "name": "Example Composer" },
+    "performers": "Example Artist, MainArtist - Example Composer, Composer",
+    "album": {
+      "id": "synthalbum01",
+      "qobuz_id": 300000001,
+      "title": "Example Album",
+      "version": null,
+      "artist": { "id": 2000001, "name": "Example Artist" },
+      "release_date_original": "2011-05-02",
+      "label": { "id": 400001, "name": "Example Records" },
+      "genre": { "id": 112, "name": "Rock" },
+      "upc": "0000000000017",
+      "image": {
+        "small": "https://static.qobuz.example/images/covers/01/ab/synthalbum01_230.jpg",
+        "large": "https://static.qobuz.example/images/covers/01/ab/synthalbum01_600.jpg"
+      },
+      "tracks_count": 12,
+      "media_count": 1,
+      "maximum_bit_depth": 24,
+      "maximum_sampling_rate": 96
+    }
+  }
+}
