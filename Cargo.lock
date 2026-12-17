@@ -28,7 +28,9 @@ name = "audyne-qobuz"
 version = "0.1.0"
 dependencies = [
  "audyne-plugin-api",
+ "md5",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -36,6 +38,12 @@ name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "md5"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
 
 [[package]]
 name = "memchr"

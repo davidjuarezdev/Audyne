@@ -9,10 +9,20 @@
 //!
 //! So far it has:
 //!
+//! - [`QobuzPlugin`]: link parsing and sign-in, browser first, email and password as the
+//!   fallback (AUD-31). Its session looks up tracks and albums; download routes come next.
 //! - [`parse`]: lenient parsers for the Qobuz API responses the routes need (AUD-14).
 //! - Test fixtures: real API responses recorded by the Phase 0 probe and redacted, plus two
 //!   hand-written ones, in `tests/fixtures`. Every Qobuz story tests against them offline.
 //!   See `tests/fixtures/README.md` for where they come from and how they are kept free of
 //!   secrets.
 
+mod api;
 pub mod parse;
+mod plugin;
+mod session;
+mod urls;
+mod web_player;
+
+pub use plugin::QobuzPlugin;
+pub use session::QobuzSession;

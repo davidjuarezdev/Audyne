@@ -11,5 +11,11 @@ audyne-plugin-api = { path = "../plugin-api" }
 # Qobuz answers in JSON. Responses are read as untyped values so that a changed or missing
 # field degrades one value instead of failing the whole parse (R-63, see src/parse/json.rs).
 serde_json = "1"
+# Qobuz's password sign-in sends the MD5 of the password, as its own clients do.
+md5 = "0.8"
 
-# Tests also use serde_json to read the recorded API responses in tests/fixtures.
+[dev-dependencies]
+# Runs the async sign-in tests. (Tests also use serde_json, from [dependencies], to read
+# the recorded API responses in tests/fixtures.)
+tokio = { version = "1", features = ["macros", "rt"] }
+

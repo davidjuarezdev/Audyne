@@ -6,6 +6,7 @@
 // Each test binary compiles its own copy of this module and may use only some of it.
 #![allow(dead_code)]
 
+pub mod fake_http;
 pub mod redaction;
 
 use serde_json::Value;
