@@ -5,7 +5,7 @@ Developer documentation: what you need to understand and change the code.
 | Document | What it is for |
 |---|---|
 | [adr/](adr/) | Architecture decision records: one file per decision, with context and options |
-| [design/](design/) | Specs for features and contracts, written before the code. The first is [plugin-contract.md](design/plugin-contract.md) |
+| [design/](design/) | Specs for features and contracts, written before the code. [plugin-contract.md](design/plugin-contract.md) (the plugin's half) and [download-runner.md](design/download-runner.md) (the host's half) |
 
 Project-management documents (the charter, and the numbered requirements R-xx that ADRs,
 specs and pull requests cite) live in the project's Confluence space, and work is tracked on
