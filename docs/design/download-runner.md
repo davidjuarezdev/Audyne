@@ -107,6 +107,17 @@ which implements a file sink. When a route fails partway, the runner calls `disc
 trying the next route, so bytes from two routes never mix. On success the runner returns and
 the caller commits.
 
+**When the sink itself fails**, the download stops: no other route is tried, because a full
+disk or a missing folder will fail the next route too. `ServiceError` describes the service,
+not the local disk, so the runner's own error type carries a separate variant for it
+(`DownloadError::Sink(io::Error)`, next to the per-route attempts). Specifically:
+
+- `write` fails: stop and return the sink error. The runner still calls `discard`, but a
+  failure there doesn't replace the first error.
+- `discard` fails after a route failed: stop and return the sink error with the route
+  attempts so far. The next route starts only after a successful `discard`, so bytes from two
+  routes can never end up in one file.
+
 Writes are small and synchronous for now. If they ever stall the network side, the sink can
 move to a blocking thread without changing the runner.
 
@@ -124,7 +135,9 @@ runner's error messages name the segment by number, not by URL.
   discarded; a decrypt error mid-stream falls back; `Unavailable`, `Auth` and 429 stop
   without trying another route; all routes failing returns every attempt in order; segments
   are fed in order with the right indexes; a direct download with a decryptor gets chunk
-  indexes; bytes that `finish()` returns reach the sink after everything `feed` returned.
+  indexes; bytes that `finish()` returns reach the sink after everything `feed` returned; a
+  failing `write` stops without trying another route; a failing `discard` after a route
+  failure stops before the next route starts.
 - **ReqwestClient:** a tiny HTTP server on `127.0.0.1` inside the test (no internet): status,
   headers and body come through; a body arrives in chunks; no more than the limit run at
   once; a server that never answers times out as `HttpError::Timeout`.
