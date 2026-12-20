@@ -21,7 +21,7 @@ runner (crates/engine)                               plugin session
     fetch plan.source with the media fetcher
       Direct:    stream chunks ─▶ decryptor? ─▶ sink
       Segmented: each segment  ─▶ decryptor  ─▶ sink
-    decryptor.finish()
+    decryptor.finish() ─▶ final bytes ─▶ sink
     ok  ──▶ return Downloaded { route, quality, format, bytes }
     err ──▶ sink.discard(); next route only if err.try_next_route()
 ```
@@ -65,7 +65,9 @@ For each route in `session.routes()`, in order:
 1. Ask for a plan. If `plan()` fails, try the next route when `try_next_route()` is true;
    otherwise stop and return that error.
 2. Fetch and decrypt. A failure here follows the same rule.
-3. Call `decryptor.finish()`. Its error (a missing segment) follows the same rule.
+3. Call `decryptor.finish()`. On success, write the bytes it returns to the sink before
+   returning: a decryptor that buffers (the contract's `finish` returns `Vec<u8>` for this)
+   would otherwise leave the file short. Its error (a missing segment) follows the same rule.
 
 What a media fetch failure means, since the plugin isn't there to judge it:
 
@@ -122,7 +124,7 @@ runner's error messages name the segment by number, not by URL.
   discarded; a decrypt error mid-stream falls back; `Unavailable`, `Auth` and 429 stop
   without trying another route; all routes failing returns every attempt in order; segments
   are fed in order with the right indexes; a direct download with a decryptor gets chunk
-  indexes.
+  indexes; bytes that `finish()` returns reach the sink after everything `feed` returned.
 - **ReqwestClient:** a tiny HTTP server on `127.0.0.1` inside the test (no internet): status,
   headers and body come through; a body arrives in chunks; no more than the limit run at
   once; a server that never answers times out as `HttpError::Timeout`.
