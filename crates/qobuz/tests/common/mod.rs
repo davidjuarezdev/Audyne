@@ -7,6 +7,7 @@
 #![allow(dead_code)]
 
 pub mod fake_http;
+pub mod qbz1;
 pub mod redaction;
 
 use serde_json::Value;

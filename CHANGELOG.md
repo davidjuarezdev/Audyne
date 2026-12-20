@@ -11,6 +11,9 @@ number. Write it for a reader who wants to know what changed, not how.
 ## [Unreleased]
 
 ### Added
+- qbz-1 decryption: Qobuz's encrypted segments are turned back into the original FLAC, and
+  a missing, out-of-order or damaged segment stops the download instead of leaving a file
+  that cuts out. Tested with streams the tests encrypt themselves. (#PR)
 - Qobuz sign-in: browser (OAuth) first, email and password as the fallback; the session
   checks the token, reports the account's plan and looks up tracks and albums. Qobuz links
   are recognised. Tested offline with a fake HTTP client. (#11)
