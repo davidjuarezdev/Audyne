@@ -13,7 +13,7 @@ number. Write it for a reader who wants to know what changed, not how.
 ### Added
 - Qobuz sign-in: browser (OAuth) first, email and password as the fallback; the session
   checks the token, reports the account's plan and looks up tracks and albums. Qobuz links
-  are recognised. Tested offline with a fake HTTP client. (#PR)
+  are recognised. Tested offline with a fake HTTP client. (#11)
 - Lenient parsers for the Qobuz responses the plugin needs (track and album metadata,
   `getFileUrl`, `session/start`, `file/url`, error bodies): unknown or missing optional
   fields never stop a parse, and a missing required field is reported by name. (#10)
