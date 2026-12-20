@@ -4,7 +4,7 @@
 //! the host's `HttpClient`.
 
 use crate::parse;
-use audyne_plugin_api::{HttpRequest, HttpResponse, Secret, ServiceError};
+use audyne_plugin_api::{Body, HttpRequest, HttpResponse, Secret, ServiceError};
 use std::time::Duration;
 
 pub(crate) const API_URL: &str = "https://www.qobuz.com/api.json/0.2/";
@@ -16,18 +16,37 @@ pub(crate) fn get(
     app_id: &str,
     token: Option<&Secret>,
 ) -> HttpRequest {
-    let mut request = HttpRequest::get(with_query(&format!("{API_URL}{endpoint}"), params))
-        .header("X-App-Id", app_id);
-    if let Some(token) = token {
-        let token = token.expose();
-        // Tokens from the browser sign-in can be JWTs, which Qobuz takes as bearer tokens.
-        request = if token.matches('.').count() == 2 {
-            request.header("Authorization", format!("Bearer {token}"))
-        } else {
-            request.header("X-User-Auth-Token", token)
-        };
+    let request = HttpRequest::get(with_query(&format!("{API_URL}{endpoint}"), params));
+    authorize(request, app_id, token)
+}
+
+/// A form POST to `endpoint`, authorized like [`get`]. `session/start` is one.
+pub(crate) fn post_form(
+    endpoint: &str,
+    form: &[(&str, &str)],
+    app_id: &str,
+    token: Option<&Secret>,
+) -> HttpRequest {
+    let fields = form
+        .iter()
+        .map(|(n, v)| (n.to_string(), v.to_string()))
+        .collect();
+    let request = HttpRequest::post(format!("{API_URL}{endpoint}"), Body::Form(fields));
+    authorize(request, app_id, token)
+}
+
+fn authorize(request: HttpRequest, app_id: &str, token: Option<&Secret>) -> HttpRequest {
+    let request = request.header("X-App-Id", app_id);
+    let Some(token) = token else {
+        return request;
+    };
+    let token = token.expose();
+    // Tokens from the browser sign-in can be JWTs, which Qobuz takes as bearer tokens.
+    if token.matches('.').count() == 2 {
+        request.header("Authorization", format!("Bearer {token}"))
+    } else {
+        request.header("X-User-Auth-Token", token)
     }
-    request
 }
 
 /// `base?name=value&...`, with names and values percent-encoded.

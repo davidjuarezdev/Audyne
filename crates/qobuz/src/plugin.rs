@@ -70,14 +70,14 @@ impl QobuzPlugin {
         let request = api::get("user/login", &params, &app_id, None);
         let response = http.send(request).await?;
         let checked = parse::sign_in("user/login", api::check("user/login", &response)?)?;
-        Ok(Box::new(QobuzSession {
+        Ok(Box::new(QobuzSession::new(
             http,
             app_id,
             // Qobuz may hand back a fresh token; use it for this session.
-            token: checked.token,
+            checked.token,
             user_id,
-            account: checked.account,
-        }))
+            checked.account,
+        )))
     }
 
     async fn app_id(&self, http: &dyn HttpClient) -> Result<String, ServiceError> {

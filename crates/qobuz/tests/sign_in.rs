@@ -244,10 +244,7 @@ async fn connect_checks_the_token_and_reads_the_plan() {
     let query = http.last_query(USER_LOGIN);
     assert!(query.contains(&("user_id".into(), "42".into())));
     assert!(query.contains(&("user_auth_token".into(), "made-up-token".into())));
-    assert!(
-        session.routes().is_empty(),
-        "download routes arrive with AUD-11"
-    );
+    assert_eq!(session.routes(), [audyne_qobuz::LEGACY, audyne_qobuz::QBZ1]);
 }
 
 #[tokio::test]

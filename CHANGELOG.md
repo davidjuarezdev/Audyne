@@ -11,6 +11,9 @@ number. Write it for a reader who wants to know what changed, not how.
 ## [Unreleased]
 
 ### Added
+- Qobuz download routes: the plain file (`getFileUrl`, signed with the web player's region
+  secrets) first, the encrypted qbz-1 stream second, each reporting the quality Qobuz really
+  serves. Tested against the recorded responses. (#PR)
 - qbz-1 decryption: Qobuz's encrypted segments are turned back into the original FLAC, and
   a missing, out-of-order or damaged segment stops the download instead of leaving a file
   that cuts out. Tested with streams the tests encrypt themselves. (#12)
