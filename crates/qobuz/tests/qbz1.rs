@@ -146,6 +146,64 @@ fn a_frame_running_past_the_segment_fails_not_panics() {
     decrypt_message(d.feed(1, &truncated));
 }
 
+/// One encrypted frame in one audio segment, with the init segment that expects it.
+fn one_frame_segment() -> (Vec<u8>, Vec<u8>) {
+    let frames = [q::encrypted(q::frame(1, 40))];
+    let init = q::init_segment(&q::flac_header(), &[40]);
+    (init, q::audio_segment(&frames, &CONTENT_KEY, 1))
+}
+
+/// The length of the segment's first box (Qobuz's segment `uuid` box); `mdat` follows it.
+fn first_box_len(segment: &[u8]) -> usize {
+    u32::from_be_bytes(segment[..4].try_into().unwrap()) as usize
+}
+
+fn feed_one(init: &[u8], segment: &[u8]) -> String {
+    let mut d = decryptor();
+    d.feed(0, init).unwrap();
+    decrypt_message(d.feed(1, segment))
+}
+
+#[test]
+fn frames_are_read_only_from_inside_the_mdat_box() {
+    // Shrink the mdat box by 8 bytes: the frame table now points past its end, into bytes
+    // that still exist in the segment. They must not be read as audio.
+    let (init, mut segment) = one_frame_segment();
+    let mdat = first_box_len(&segment);
+    let size = u32::from_be_bytes(segment[mdat..mdat + 4].try_into().unwrap());
+    segment[mdat..mdat + 4].copy_from_slice(&(size - 8).to_be_bytes());
+    let message = feed_one(&init, &segment);
+    assert!(message.contains("mdat"), "{message}");
+}
+
+#[test]
+fn a_segment_without_an_mdat_box_fails() {
+    let (init, mut segment) = one_frame_segment();
+    segment.truncate(first_box_len(&segment));
+    let message = feed_one(&init, &segment);
+    assert!(message.contains("mdat"), "{message}");
+}
+
+#[test]
+fn a_data_offset_outside_the_mdat_box_fails() {
+    // Point the frames at the segment box itself instead of the mdat payload.
+    let (init, mut segment) = one_frame_segment();
+    segment[28..32].copy_from_slice(&24u32.to_be_bytes());
+    let message = feed_one(&init, &segment);
+    assert!(message.contains("offset"), "{message}");
+}
+
+#[test]
+fn an_iv_size_other_than_8_fails() {
+    // [8 box header][16 UUID][4 version][4 data offset] then the 1-byte IV size.
+    let (init, mut segment) = one_frame_segment();
+    for iv_size in [0u8, 4, 16] {
+        segment[32] = iv_size;
+        let message = feed_one(&init, &segment);
+        assert!(message.contains("IV size"), "{message}");
+    }
+}
+
 #[test]
 fn an_init_segment_without_qobuzs_box_fails() {
     let message = decrypt_message(decryptor().feed(0, b"\0\0\0\x0cftypcmfc"));
@@ -196,7 +254,16 @@ fn the_wrong_session_infos_cannot_unwrap_the_track_key() {
 fn a_key_of_another_scheme_is_refused() {
     let key = q::wrapped_key(&CONTENT_KEY, &SESSION_KEY).replace("qbz-1.", "qbz-2.");
     let message = decrypt_message(Qbz1Decryptor::new(&Secret::new(INFOS), &Secret::new(key)));
-    assert!(message.contains("qbz-2"), "{message}");
+    assert!(message.contains("qbz-1 scheme"), "{message}");
+    assert!(!message.contains("qbz-2"), "{message}");
+}
+
+#[test]
+fn a_key_without_a_scheme_is_not_echoed() {
+    // With no dots, the "scheme" is the whole key, so the error must not quote it.
+    let bare = "c2VjcmV0LWtleS1ub3QtcWJ6";
+    let message = decrypt_message(Qbz1Decryptor::new(&Secret::new(INFOS), &Secret::new(bare)));
+    assert!(!message.contains(bare), "{message}");
 }
 
 #[test]

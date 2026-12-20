@@ -6,7 +6,7 @@
 //! - **Init segment** (segment 0): the FLAC stream header and a table with the decrypted
 //!   length of every audio segment.
 //! - **Audio segment** (1, 2, ...): one entry per frame (size, encrypted flag, 8-byte IV),
-//!   then the frames themselves in an `mdat` box.
+//!   then the frames themselves in an `mdat` box. Frames are read only from inside that box.
 //!
 //! Nothing here trusts a length from the input: every read is bounds-checked and a bad
 //! segment comes back as `ServiceError::Decrypt`, never a panic.
@@ -135,15 +135,23 @@ pub(crate) fn parse_init_segment(data: &[u8]) -> Result<InitInfo, ServiceError> 
     })
 }
 
+/// The only IV size Qobuz uses. Any other value is a damaged or unknown segment: padding
+/// or cutting the IV to fit would decrypt to the wrong audio without an error.
+const IV_SIZE: usize = 8;
+
 /// Decrypts one audio segment into plain FLAC frames.
+///
+/// Every frame must lie inside the `mdat` box's payload: a frame table that points before
+/// it or past its end is an error, even when the bytes it points at exist in the segment.
 pub(crate) fn decrypt_segment(
     data: &[u8],
     content_key: &[u8; 16],
 ) -> Result<Vec<u8>, ServiceError> {
-    let mdat_end = boxes(data)
+    let (mdat_payload_start, mdat_end) = boxes(data)
         .into_iter()
         .find(|(_, _, kind)| kind == b"mdat")
-        .map_or(data.len(), |(_, end, _)| end);
+        .map(|(start, end, _)| (start + 8, end))
+        .ok_or_else(|| fail("the audio segment has no complete mdat box"))?;
     let (box_start, payload) = uuid_payload(data, &QBZ_SEGMENT_UUID)
         .ok_or_else(|| fail("the audio segment has no Qobuz segment box"))?;
     let mut c = Cursor {
@@ -156,36 +164,40 @@ pub(crate) fn decrypt_segment(
     let offset = c.u32().ok_or_else(short)? as usize;
     let iv_size = usize::from(c.u8().ok_or_else(short)?);
     let count = c.u24().ok_or_else(short)?;
+    if iv_size != IV_SIZE {
+        return Err(fail(format!(
+            "the audio segment's IV size is {iv_size} bytes, not {IV_SIZE}"
+        )));
+    }
 
     let mut pos = box_start
         .checked_add(offset)
-        .ok_or_else(|| fail("the audio segment's data offset is out of range"))?;
+        .filter(|pos| (mdat_payload_start..=mdat_end).contains(pos))
+        .ok_or_else(|| fail("the audio segment's data offset is outside its mdat box"))?;
     let mut out = Vec::new();
     for i in 0..count {
         // [4 size][2 unused][2 flags][IV]
         let size = c.u32().ok_or_else(short)? as usize;
         c.take(2).ok_or_else(short)?;
         let flags = c.u16().ok_or_else(short)?;
-        let iv_bytes = c.take(iv_size).ok_or_else(short)?;
-        let mut iv = [0u8; 8];
-        let n = iv_bytes.len().min(8);
-        iv[..n].copy_from_slice(&iv_bytes[..n]);
+        let iv: [u8; IV_SIZE] = c
+            .take(IV_SIZE)
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(short)?;
 
-        let frame = pos
+        let end = pos
             .checked_add(size)
-            .and_then(|end| data.get(pos..end))
-            .ok_or_else(|| fail(format!("frame {i} runs past the end of the audio segment")))?;
+            .filter(|&end| end <= mdat_end)
+            .ok_or_else(|| fail(format!("frame {i} runs past the end of the mdat box")))?;
         let start = out.len();
-        out.extend_from_slice(frame);
+        out.extend_from_slice(&data[pos..end]);
         if flags != 0 {
             crypto::decrypt_frame(content_key, &iv, &mut out[start..]);
         }
-        pos += size;
+        pos = end;
     }
     // Anything after the listed frames is clear and belongs to the stream too.
-    if let Some(rest) = data.get(pos..mdat_end) {
-        out.extend_from_slice(rest);
-    }
+    out.extend_from_slice(&data[pos..mdat_end]);
     Ok(out)
 }
 

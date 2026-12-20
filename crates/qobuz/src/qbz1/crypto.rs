@@ -59,9 +59,8 @@ pub(crate) fn unwrap_content_key(
     let mut parts = key.split('.');
     let scheme = parts.next().unwrap_or_default();
     if scheme != "qbz-1" {
-        return Err(fail(format!(
-            "the track key uses scheme {scheme:?}, not qbz-1"
-        )));
+        // Never echo the scheme: a key with no dots at all is the whole key.
+        return Err(fail("the track key does not use the qbz-1 scheme"));
     }
     let mut wrapped = base64url(parts.next(), "the wrapped track key")?;
     let iv: [u8; 16] = base64url(parts.next(), "the track key's IV")?
