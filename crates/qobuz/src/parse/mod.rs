@@ -51,6 +51,22 @@ fn quality_from_max(bit_depth: Option<f64>, rate_khz: Option<f64>) -> Option<Qua
     }
 }
 
+/// The tier a file was actually served at. `format_id` is the tier Qobuz delivered under, but
+/// a track with no 24/192 master comes back under format 27 at 24/96 (see the plugin
+/// contract, "Quality is a shared ladder"). So for lossless files the returned bit depth and
+/// sample rate win when both are present, never raising the tier above the format's.
+fn served_quality(format_id: u32, bit_depth: Option<u8>, rate_hz: Option<u32>) -> Option<Quality> {
+    let tier = quality_of_format(format_id)?;
+    if tier < Quality::Cd {
+        return Some(tier);
+    }
+    let measured = quality_from_max(
+        bit_depth.map(f64::from),
+        rate_hz.map(|hz| f64::from(hz) / 1000.0),
+    );
+    Some(measured.map_or(tier, |m| m.min(tier)))
+}
+
 /// A sample rate in Hz. `track/getFileUrl` sends kHz (44.1) and `file/url` sends Hz
 /// (44100); no real rate is below 1000 Hz, so the size tells them apart.
 fn rate_hz(node: Node<'_>) -> Option<u32> {
@@ -227,8 +243,9 @@ pub struct LegacyFile {
 }
 
 impl LegacyFile {
+    /// What was actually served: see [`served_quality`].
     pub fn quality(&self) -> Option<Quality> {
-        quality_of_format(self.format_id)
+        served_quality(self.format_id, self.bit_depth, self.sample_rate_hz)
     }
 }
 
@@ -310,8 +327,9 @@ pub struct SegmentedFile {
 }
 
 impl SegmentedFile {
+    /// What was actually served: see [`served_quality`].
     pub fn quality(&self) -> Option<Quality> {
-        quality_of_format(self.format_id)
+        served_quality(self.format_id, self.bit_depth, self.sample_rate_hz)
     }
 }
 
