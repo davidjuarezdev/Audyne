@@ -30,7 +30,7 @@ tracked in the project's Jira and Confluence (see [Documentation](#documentation
 |---|---|
 | [`docs/`](docs/) | Decision records (ADRs) and design docs |
 | [`probes/qobuz-probe/`](probes/qobuz-probe) | Phase 0 throwaway probe of Qobuz's stream routes |
-| [`crates/`](crates/) | The Rust workspace: the plugin contract now; core and service plugins next |
+| [`crates/`](crates/) | The Rust workspace: the plugin contract and the Qobuz plugin (being built); the core next |
 | [`.github/workflows/`](.github/workflows) | CI and the Claude Code review workflows |
 
 ## Building
