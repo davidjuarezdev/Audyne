@@ -72,6 +72,57 @@ fn legacy_file_url_for_24_192() {
 }
 
 #[test]
+fn legacy_file_reports_the_quality_served_not_the_format_asked() {
+    // Format 27 for a track with no 24/192 master: Qobuz serves 24/96 under it.
+    let bytes = edited("get-file-url-fmt27.json", |b| {
+        b["sampling_rate"] = json!(96)
+    });
+    let file = parse::legacy_file(&bytes).unwrap();
+    assert_eq!(file.format_id, 27);
+    assert_eq!(file.quality(), Some(Quality::HiRes96));
+    // 16/44.1 under format 7 is CD quality.
+    let bytes = edited("get-file-url-fmt7.json", |b| {
+        b["bit_depth"] = json!(16);
+        b["sampling_rate"] = json!(44.1);
+    });
+    assert_eq!(
+        parse::legacy_file(&bytes).unwrap().quality(),
+        Some(Quality::Cd)
+    );
+}
+
+#[test]
+fn quality_never_rises_above_the_format_and_falls_back_to_it() {
+    // A format 6 (CD) file that claims 24/192 is still reported as CD.
+    let bytes = edited("get-file-url-fmt6.json", |b| {
+        b["bit_depth"] = json!(24);
+        b["sampling_rate"] = json!(192);
+    });
+    assert_eq!(
+        parse::legacy_file(&bytes).unwrap().quality(),
+        Some(Quality::Cd)
+    );
+    // Without a sample rate there's nothing to measure, so the format decides.
+    let bytes = edited("get-file-url-fmt27.json", |b| {
+        b["sampling_rate"] = Value::Null
+    });
+    assert_eq!(
+        parse::legacy_file(&bytes).unwrap().quality(),
+        Some(Quality::HiRes192)
+    );
+}
+
+#[test]
+fn segmented_file_reports_the_quality_served_not_the_format_asked() {
+    let bytes = edited("file-url-fmt27.json", |b| {
+        b["sampling_rate"] = json!(96_000)
+    });
+    let file = parse::segmented_file(&bytes).unwrap();
+    assert_eq!(file.format_id, 27);
+    assert_eq!(file.quality(), Some(Quality::HiRes96));
+}
+
+#[test]
 fn legacy_file_url_converts_fractional_khz() {
     let file = parse::legacy_file(&body("get-file-url-fmt5.json")).unwrap();
     assert_eq!(file.quality(), Some(Quality::Lossy320));
