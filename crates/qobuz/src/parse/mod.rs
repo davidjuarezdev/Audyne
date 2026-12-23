@@ -89,7 +89,12 @@ pub struct ApiError {
 pub fn api_error(body: &[u8]) -> Option<ApiError> {
     let doc = json::parse("error", body).ok()?;
     let root = doc.root();
-    let is_error = root.get("status").text().as_deref() == Some("error");
+    let status = root.get("status").text();
+    // An explicit success is never an error, even when it carries a message.
+    if matches!(status.as_deref(), Some("success" | "ok")) {
+        return None;
+    }
+    let is_error = status.as_deref() == Some("error");
     let message = root.get("message").text();
     if !is_error && message.is_none() {
         return None;
@@ -320,7 +325,7 @@ pub fn legacy_file(body: &[u8]) -> Result<LegacyFile, ServiceError> {
     let doc = json::parse("track/getFileUrl", body)?;
     let root = doc.root();
     Ok(LegacyFile {
-        url: root.get("url").require_text()?,
+        url: root.get("url").require_string()?,
         track_id: root.get("track_id").text().unwrap_or_default(),
         format_id: root.get("format_id").u32().unwrap_or_default(),
         mime_type: root.get("mime_type").text(),
@@ -418,7 +423,7 @@ pub fn segmented_file(body: &[u8]) -> Result<SegmentedFile, ServiceError> {
     let doc = json::parse("file/url", body)?;
     let root = doc.root();
     Ok(SegmentedFile {
-        url_template: root.get("url_template").require_text()?,
+        url_template: root.get("url_template").require_string()?,
         n_segments: root.get("n_segments").require_u32()?,
         track_id: root.get("track_id").text().unwrap_or_default(),
         format_id: root.get("format_id").u32().unwrap_or_default(),

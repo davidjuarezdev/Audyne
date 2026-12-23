@@ -119,6 +119,15 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// Text from a JSON string only, never a number: for values such as URLs, where a number
+    /// means the response is broken rather than written loosely.
+    pub(crate) fn string(&self) -> Option<String> {
+        match self.value() {
+            Value::String(_) => self.text(),
+            _ => None,
+        }
+    }
+
     /// A number as `f64`, from a JSON number or a numeric string.
     pub(crate) fn number(&self) -> Option<f64> {
         match self.value() {
@@ -166,6 +175,10 @@ impl<'a> Node<'a> {
 
     pub(crate) fn require_text(&self) -> Result<String, ServiceError> {
         self.text().ok_or_else(|| self.missing())
+    }
+
+    pub(crate) fn require_string(&self) -> Result<String, ServiceError> {
+        self.string().ok_or_else(|| self.missing())
     }
 
     pub(crate) fn require_u32(&self) -> Result<u32, ServiceError> {
@@ -221,6 +234,16 @@ mod tests {
         assert_eq!(d.get("blank").text(), None);
         assert_eq!(d.get("pad").text().as_deref(), Some("x"));
         assert_eq!(d.get("arr").text(), None);
+    }
+
+    #[test]
+    fn string_takes_strings_only() {
+        let parsed = doc(r#"{"n": 42, "s": " https://x ", "blank": ""}"#);
+        let d = parsed.root();
+        assert_eq!(d.get("n").string(), None);
+        assert_eq!(d.get("s").string().as_deref(), Some("https://x"));
+        assert_eq!(d.get("blank").string(), None);
+        assert!(d.get("n").require_string().is_err());
     }
 
     #[test]
