@@ -3,10 +3,13 @@
 use audyne_plugin_api::{HttpClient, HttpError, HttpRequest, HttpResponse, async_trait};
 use std::sync::Mutex;
 
-/// Answers by URL path (the query string is ignored when matching, but recorded).
+type Matcher = Box<dyn Fn(&HttpRequest) -> bool + Send + Sync>;
+
+/// Answers by URL path (the query string is ignored when matching, but recorded). The first
+/// answer added for a path whose condition holds wins.
 #[derive(Default)]
 pub struct FakeHttp {
-    responses: Vec<(String, HttpResponse)>,
+    responses: Vec<(String, Option<Matcher>, HttpResponse)>,
     pub seen: Mutex<Vec<HttpRequest>>,
 }
 
@@ -16,16 +19,41 @@ impl FakeHttp {
     }
 
     /// Answer requests whose URL (without query) equals `path_url` with this status and body.
-    pub fn on(mut self, path_url: &str, status: u16, body: impl Into<Vec<u8>>) -> Self {
+    pub fn on(self, path_url: &str, status: u16, body: impl Into<Vec<u8>>) -> Self {
+        self.answer(path_url, None, status, body.into())
+    }
+
+    /// Like [`on`](Self::on), but only for requests where `when` holds. Add these before a
+    /// plain `on` for the same path, which then answers everything else.
+    pub fn on_if(
+        self,
+        path_url: &str,
+        when: impl Fn(&HttpRequest) -> bool + Send + Sync + 'static,
+        status: u16,
+        body: impl Into<Vec<u8>>,
+    ) -> Self {
+        self.answer(path_url, Some(Box::new(when)), status, body.into())
+    }
+
+    fn answer(mut self, path_url: &str, when: Option<Matcher>, status: u16, body: Vec<u8>) -> Self {
         self.responses.push((
             path_url.to_string(),
+            when,
             HttpResponse {
                 status,
                 headers: Vec::new(),
-                body: body.into(),
+                body,
             },
         ));
         self
+    }
+
+    /// How many requests went to `path_url`.
+    pub fn count(&self, path_url: &str) -> usize {
+        self.requests()
+            .iter()
+            .filter(|r| r.url.split('?').next() == Some(path_url))
+            .count()
     }
 
     /// Every request sent so far.
@@ -83,8 +111,8 @@ impl HttpClient for FakeHttp {
         let path = request.url.split('?').next().unwrap_or_default();
         self.responses
             .iter()
-            .find(|(url, _)| url == path)
-            .map(|(_, response)| response.clone())
+            .find(|(url, when, _)| url == path && when.as_ref().is_none_or(|w| w(&request)))
+            .map(|(_, _, response)| response.clone())
             .ok_or_else(|| HttpError::Network(format!("no fake response for {path}")))
     }
 }

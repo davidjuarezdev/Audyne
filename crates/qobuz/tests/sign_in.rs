@@ -329,3 +329,92 @@ async fn connect_concrete(
         .await
         .expect("connect succeeds")
 }
+
+// ------------------------------------------------------------- albums across pages
+
+const ALBUM_GET: &str = "https://www.qobuz.com/api.json/0.2/album/get";
+
+/// One `album/get` page: the synthetic album with tracks numbered `first..first + count`,
+/// out of `total`.
+fn album_page(first: u32, count: u32, total: Option<u32>) -> Vec<u8> {
+    let mut body = common::load("synthetic-album-get.json")["body"].clone();
+    let template = body["tracks"]["items"][0].clone();
+    let items: Vec<serde_json::Value> = (first..first + count)
+        .map(|n| {
+            let mut item = template.clone();
+            item["id"] = serde_json::json!(100_000_000 + n);
+            item["track_number"] = serde_json::json!(n);
+            item
+        })
+        .collect();
+    body["tracks"]["items"] = serde_json::json!(items);
+    body["tracks"]["offset"] = serde_json::json!(first - 1);
+    body["tracks"]["total"] = serde_json::json!(total);
+    serde_json::to_vec(&body).unwrap()
+}
+
+fn offset_is(offset: &'static str) -> impl Fn(&audyne_plugin_api::HttpRequest) -> bool {
+    move |request| {
+        common::fake_http::query_of(&request.url)
+            .iter()
+            .any(|(name, value)| name == "offset" && value == offset)
+    }
+}
+
+async fn resolve_album(
+    pages: impl FnOnce(FakeHttp) -> FakeHttp,
+) -> (Result<Resolved, ServiceError>, Arc<FakeHttp>) {
+    let http = Arc::new(pages(web_player().on(USER_LOGIN, 200, user_login_ok(true))));
+    let plugin = QobuzPlugin::new();
+    let session = plugin
+        .connect(http.clone(), credentials("made-up-token", Some("42")))
+        .await
+        .unwrap();
+    let media = plugin
+        .parse_url("https://open.qobuz.com/album/synthalbum01")
+        .unwrap();
+    (session.resolve(&media).await, http)
+}
+
+#[tokio::test]
+async fn an_album_longer_than_one_page_is_fetched_whole() {
+    let pages = |h: FakeHttp| {
+        h.on_if(ALBUM_GET, offset_is("0"), 200, album_page(1, 3, Some(5)))
+            .on_if(ALBUM_GET, offset_is("3"), 200, album_page(4, 2, Some(5)))
+    };
+    let (result, http) = resolve_album(pages).await;
+    let Resolved::Album(album) = result.unwrap() else {
+        panic!("expected an album");
+    };
+    let numbers: Vec<_> = album.tracks.iter().map(|t| t.track_number).collect();
+    assert_eq!(numbers, [1, 2, 3, 4, 5].map(Some));
+    assert_eq!(http.count(ALBUM_GET), 2);
+    assert!(
+        http.last_query(ALBUM_GET)
+            .contains(&("limit".into(), "500".into()))
+    );
+}
+
+#[tokio::test]
+async fn an_album_whose_pages_run_out_early_is_an_error_not_a_short_album() {
+    let pages = |h: FakeHttp| {
+        h.on_if(ALBUM_GET, offset_is("0"), 200, album_page(1, 3, Some(5)))
+            .on_if(ALBUM_GET, offset_is("3"), 200, album_page(4, 0, Some(5)))
+    };
+    let (result, _) = resolve_album(pages).await;
+    let Err(ServiceError::Parse(message)) = result else {
+        panic!("expected a parse error, got {result:?}");
+    };
+    assert!(message.contains('5') && message.contains('3'), "{message}");
+}
+
+#[tokio::test]
+async fn an_album_without_a_total_is_one_page() {
+    let pages = |h: FakeHttp| h.on(ALBUM_GET, 200, album_page(1, 3, None));
+    let (result, http) = resolve_album(pages).await;
+    let Resolved::Album(album) = result.unwrap() else {
+        panic!("expected an album");
+    };
+    assert_eq!(album.tracks.len(), 3);
+    assert_eq!(http.count(ALBUM_GET), 1);
+}
