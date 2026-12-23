@@ -14,7 +14,7 @@
     "n_segments": 30,
     "sampling_rate": 44100,
     "track_id": 394845155,
-    "url_template": "https://streaming-qobuz-sec.akamaized.net/file?uid=<redacted>&eid=<redacted>&fmt=5&fid=<redacted>&profile=sec-1&s=<redacted>&app_id=<redacted>&cid=<redacted>&etsp=<redacted>&hmac=<redacted>"
+    "url_template": "https://streaming-qobuz-sec.akamaized.net/file?uid=<redacted>&eid=<redacted>&fmt=5&fid=<redacted>&profile=sec-1&s=$SEGMENT$&app_id=<redacted>&cid=<redacted>&etsp=<redacted>&hmac=<redacted>"
   },
   "endpoint": "file/url",
   "status": 200
