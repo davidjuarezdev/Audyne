@@ -123,6 +123,16 @@ fn segmented_file_reports_the_quality_served_not_the_format_asked() {
 }
 
 #[test]
+fn a_numeric_url_is_a_parse_error() {
+    let bytes = edited("get-file-url-fmt27.json", |b| b["url"] = json!(42));
+    let message = parse_message(parse::legacy_file(&bytes));
+    assert!(message.contains("`url`"), "{message}");
+    let bytes = edited("file-url-fmt27.json", |b| b["url_template"] = json!(42));
+    let message = parse_message(parse::segmented_file(&bytes));
+    assert!(message.contains("`url_template`"), "{message}");
+}
+
+#[test]
 fn legacy_file_url_converts_fractional_khz() {
     let file = parse::legacy_file(&body("get-file-url-fmt5.json")).unwrap();
     assert_eq!(file.quality(), Some(Quality::Lossy320));
@@ -170,6 +180,11 @@ fn the_bad_signature_error_body() {
 fn a_success_body_is_not_an_api_error() {
     assert!(parse::api_error(&body("session-start.json")).is_none());
     assert!(parse::api_error(b"not json").is_none());
+    // An explicit success with a message is still a success.
+    assert!(parse::api_error(br#"{"status": "success", "message": "OK"}"#).is_none());
+    // A message alone, or status "error", still reads as an error.
+    assert!(parse::api_error(br#"{"message": "Invalid app id"}"#).is_some());
+    assert!(parse::api_error(br#"{"status": "error"}"#).is_some());
 }
 
 // ------------------------------------------------------------- qbz-1 route: session/start, file/url
