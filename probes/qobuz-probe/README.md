@@ -44,11 +44,12 @@ To find a track id, open the track on play.qobuz.com. The number at the end of t
 Output goes in `probe-output/<unix-time>/` (gitignored):
 
 - `report.md`: the results table and a one-line verdict per route
-- `fixtures/NN-*.json`: every API response, redacted
+- `fixtures/NN-*.json`: every API response, redacted (including a `track/get` lookup of the track, kept
+  as a fixture for the Qobuz plugin's tests)
 - `audio/*.flac`: only with `--full`
 
 Redaction replaces tokens, session ids, keys, request signatures, personal account fields and signed URL
-query values with `<redacted>`. Skim the files before you share them anyway.
+query values with `<redacted>`. The `$SEGMENT$` placeholder in qbz-1 URL templates is kept. Skim the files before you share them anyway.
 
 ## Privacy
 
