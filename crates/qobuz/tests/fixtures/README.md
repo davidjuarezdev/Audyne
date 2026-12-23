@@ -48,6 +48,15 @@ report names the field, never the value.
 Because the secrets are gone, tests cannot replay signatures or decrypt with these keys.
 They test parsing and the plugin's decisions; crypto tests use their own made-up keys.
 
+## One hand edit: the `$SEGMENT$` placeholder
+
+The `file/url` fixtures were recorded before the probe learned to keep the placeholder
+that marks where the segment number goes in `url_template`, so redaction replaced it.
+It was put back by hand as `s=$SEGMENT$`: `s` is the only parameter whose name fits a
+segment number, but the recording no longer shows which one it was. Tests only rely on
+the template holding `$SEGMENT$` once, which the `fixtures` test checks. Re-recording
+these files (AUD-39, which needs a Qobuz subscription) will confirm the position.
+
 ## Adding or refreshing fixtures
 
 1. Run the probe (see its README). It writes `probe-output/<time>/fixtures/` (gitignored).
