@@ -100,6 +100,24 @@ fn committed_fixtures_contain_no_secrets() {
 }
 
 #[test]
+fn qbz1_url_templates_keep_the_segment_placeholder() {
+    // The plugin builds each segment's URL by replacing `$SEGMENT$`. Without it, every
+    // segment would expand to the same URL and the expansion could not be tested.
+    for fmt in [5, 6, 7, 27] {
+        let name = format!("file-url-fmt{fmt}.json");
+        let template = common::load(&name)["body"]["url_template"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{name}: no url_template"))
+            .to_owned();
+        assert_eq!(
+            template.matches("$SEGMENT$").count(),
+            1,
+            "{name}: url_template should hold `$SEGMENT$` exactly once"
+        );
+    }
+}
+
+#[test]
 fn the_sprint_1_fixtures_are_present_and_well_formed() {
     let expected = [
         ("get-file-url-fmt5.json", "track/getFileUrl", 200),
