@@ -169,6 +169,12 @@ pub fn album(body: &[u8]) -> Result<AlbumInfo, ServiceError> {
     Ok(album)
 }
 
+/// `album/get`'s `tracks.total`: how many tracks the album has across all pages, when given.
+pub fn album_track_total(body: &[u8]) -> Result<Option<u32>, ServiceError> {
+    let doc = json::parse("album/get", body)?;
+    Ok(doc.root().get("tracks").get("total").u32())
+}
+
 /// Reads a track object. `album` is the album it belongs to (the nested `album` field of
 /// `track/get`, or the album itself for `album/get`), used for the album fields and as the
 /// fallback artist.

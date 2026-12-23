@@ -3,10 +3,13 @@
 use crate::api;
 use crate::parse::{self, Account};
 use audyne_plugin_api::{
-    DownloadPlan, HttpClient, MediaKind, MediaRef, Quality, Resolved, RouteId, Secret,
+    AlbumInfo, DownloadPlan, HttpClient, MediaKind, MediaRef, Quality, Resolved, RouteId, Secret,
     ServiceError, ServiceSession, async_trait,
 };
 use std::sync::Arc;
+
+/// Tracks asked for per `album/get` page: the most Qobuz's public clients ask for.
+const ALBUM_PAGE: u32 = 500;
 
 /// A signed-in Qobuz session, made by [`QobuzPlugin::connect`](crate::QobuzPlugin).
 pub struct QobuzSession {
@@ -28,6 +31,38 @@ impl QobuzSession {
         &self.user_id
     }
 
+    /// `album/get`, following its track pages: a box set can list more tracks than one
+    /// response holds, and a partial album must never pass for a whole one.
+    async fn album(&self, album_id: &str) -> Result<AlbumInfo, ServiceError> {
+        let first = self.album_page(album_id, 0).await?;
+        let mut album = parse::album(&first)?;
+        let Some(total) = parse::album_track_total(&first)? else {
+            return Ok(album);
+        };
+        let total = total as usize;
+        while album.tracks.len() < total {
+            let more = parse::album(&self.album_page(album_id, album.tracks.len()).await?)?.tracks;
+            if more.is_empty() {
+                return Err(ServiceError::Parse(format!(
+                    "album/get: the album lists {total} tracks but Qobuz returned only {}",
+                    album.tracks.len()
+                )));
+            }
+            album.tracks.extend(more);
+        }
+        Ok(album)
+    }
+
+    async fn album_page(&self, album_id: &str, offset: usize) -> Result<Vec<u8>, ServiceError> {
+        let (limit, offset) = (ALBUM_PAGE.to_string(), offset.to_string());
+        let params = [
+            ("album_id", album_id),
+            ("limit", &limit),
+            ("offset", &offset),
+        ];
+        self.call("album/get", &params).await
+    }
+
     async fn call(&self, endpoint: &str, params: &[(&str, &str)]) -> Result<Vec<u8>, ServiceError> {
         let request = api::get(endpoint, params, &self.app_id, Some(&self.token));
         let response = self.http.send(request).await?;
@@ -43,10 +78,7 @@ impl ServiceSession for QobuzSession {
                 let body = self.call("track/get", &[("track_id", &media.id)]).await?;
                 parse::track(&body).map(Resolved::Track)
             }
-            MediaKind::Album => {
-                let body = self.call("album/get", &[("album_id", &media.id)]).await?;
-                parse::album(&body).map(Resolved::Album)
-            }
+            MediaKind::Album => self.album(&media.id).await.map(Resolved::Album),
             MediaKind::Playlist | MediaKind::Artist => Err(ServiceError::Unsupported(format!(
                 "{:?} links (Phase 1 downloads tracks and albums)",
                 media.kind
