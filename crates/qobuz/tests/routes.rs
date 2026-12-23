@@ -417,6 +417,26 @@ async fn qbz1_plans_encrypted_segments_with_a_decryptor() {
 }
 
 #[tokio::test]
+async fn qbz1_fills_the_recorded_url_template() {
+    // The recorded template as Qobuz sent it (only its query values redacted), not ours.
+    let recorded = body("file-url-fmt27.json", |b| {
+        b["key"] = json!(q::wrapped_key(&CONTENT_KEY, &SESSION_KEY));
+    });
+    let http = Arc::new(qobuz(|h| {
+        h.on(&url("session/start"), 200, session_start(LATER))
+            .on(&url("file/url"), 200, recorded)
+    }));
+    let Source::Segmented { segments, .. } = qbz1_plan(&http).await.unwrap().source else {
+        panic!("expected segments");
+    };
+    assert_eq!(segments.len(), 31);
+    for (n, segment) in segments.iter().enumerate() {
+        assert!(!segment.url.contains("$SEGMENT$"), "segment {n}");
+        assert!(segment.url.contains(&format!("&s={n}&")), "segment {n}");
+    }
+}
+
+#[tokio::test]
 async fn qbz1_lists_the_init_segment_plus_n_segments() {
     // file/url says 30. Whether that counts the init segment is unconfirmed (AUD-39), so the
     // plan lists segment 0 (init) and 1..=30. If 30 does count the init segment, segment 30
