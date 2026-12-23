@@ -27,6 +27,7 @@ dependencies = [
 name = "audyne-qobuz"
 version = "0.1.0"
 dependencies = [
+ "audyne-plugin-api",
  "serde_json",
 ]
 

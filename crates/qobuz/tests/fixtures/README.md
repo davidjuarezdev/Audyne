@@ -21,6 +21,19 @@ All of them are for track `394845155` (a 24-bit/192 kHz track).
 | `session-start.json` | `session/start` (qbz-1) | A streaming session and when it expires |
 | `file-url-fmt{5,6,7,27}.json` | `file/url` (qbz-1) | Segment URL template, segment count, wrapped track key (redacted) |
 
+### Hand-written (synthetic) fixtures
+
+| File | Endpoint | Why it is hand-written |
+|---|---|---|
+| `synthetic-track-get.json` | `track/get` | Never recorded: it needs a signed-in probe run, and the Qobuz subscription lapsed in Dec 2026 |
+| `synthetic-album-get.json` | `album/get` | Same |
+
+Their names start with `synthetic-` and each carries a `"synthetic"` note at the top. The
+ids, names and URLs are made up; the field names follow what public Qobuz clients read
+(streamrip's `metadata/track.py` and `metadata/album.py`). Replace them with recorded ones
+when the account is active again (Jira AUD-39), and fix the parsers if the real shape
+differs.
+
 Format ids: 5 = MP3 320, 6 = FLAC 16/44.1, 7 = 24-bit up to 96 kHz, 27 = 24-bit up to
 192 kHz. No audio is committed.
 

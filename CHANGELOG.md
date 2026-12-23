@@ -11,6 +11,9 @@ number. Write it for a reader who wants to know what changed, not how.
 ## [Unreleased]
 
 ### Added
+- Lenient parsers for the Qobuz responses the plugin needs (track and album metadata,
+  `getFileUrl`, `session/start`, `file/url`, error bodies): unknown or missing optional
+  fields never stop a parse, and a missing required field is reported by name. (#10)
 - Qobuz plugin crate (`crates/qobuz`), with redacted Qobuz API responses as test
   fixtures and a test that fails if any fixture holds a token, signature, session id or
   key. The probe now also records a track lookup. (#9)

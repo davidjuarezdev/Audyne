@@ -1,0 +1,71 @@
+{
+  "synthetic": "Hand-written, not recorded: the subscription lapsed before a signed-in probe run (AUD-39 records a real one). Field names follow public Qobuz clients.",
+  "endpoint": "album/get",
+  "status": 200,
+  "body": {
+    "id": "synthalbum02",
+    "qobuz_id": 300000002,
+    "title": "Example Double Album",
+    "version": "Deluxe Edition",
+    "artist": { "id": 2000003, "name": "First Artist" },
+    "artists": [
+      { "id": 2000003, "name": "First Artist", "roles": ["main-artist"] },
+      { "id": 2000004, "name": "Second Artist", "roles": ["main-artist"] }
+    ],
+    "release_date_original": "2019-10-18",
+    "label": { "id": 400002, "name": "Example Label" },
+    "genre": { "id": 113, "name": "Jazz" },
+    "upc": "0000000000024",
+    "parental_warning": false,
+    "streamable": true,
+    "image": {
+      "thumbnail": "https://static.qobuz.example/images/covers/02/cd/synthalbum02_50.jpg",
+      "large": "https://static.qobuz.example/images/covers/02/cd/synthalbum02_600.jpg"
+    },
+    "tracks_count": 3,
+    "media_count": 2,
+    "maximum_bit_depth": 24,
+    "maximum_sampling_rate": 192,
+    "tracks": {
+      "offset": 0,
+      "limit": 500,
+      "total": 3,
+      "items": [
+        {
+          "id": 100000011,
+          "title": "Opening",
+          "duration": 180,
+          "track_number": 1,
+          "media_number": 1,
+          "isrc": "USXXX1900011",
+          "streamable": true,
+          "maximum_bit_depth": 24,
+          "maximum_sampling_rate": 192,
+          "performer": { "id": 2000003, "name": "First Artist" }
+        },
+        {
+          "id": 100000012,
+          "title": "Interlude",
+          "duration": 61,
+          "track_number": 2,
+          "media_number": 1,
+          "streamable": false,
+          "maximum_bit_depth": 16,
+          "maximum_sampling_rate": 44.1
+        },
+        {
+          "id": 100000013,
+          "title": "Closing",
+          "duration": 402,
+          "track_number": 1,
+          "media_number": 2,
+          "isrc": "USXXX1900013",
+          "streamable": true,
+          "maximum_bit_depth": 24,
+          "maximum_sampling_rate": 192,
+          "performer": { "id": 2000004, "name": "Second Artist" }
+        }
+      ]
+    }
+  }
+}
