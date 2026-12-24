@@ -141,7 +141,8 @@ Added with the feature that needs them, so every type has a user:
 - Favorites, lyrics and other capability flags, with their methods.
 - Feature plugins (`Enricher`, `PostProcessor`, `Exporter`).
 - Generated TypeScript types (ts-rs or specta) for the UIs.
-- The host side: the job engine, a reqwest-backed `HttpClient`, the keychain.
+- The host side: the job engine, a reqwest-backed `HttpClient`, the keychain. The download
+  runner and the `HttpClient` are designed in [download-runner.md](download-runner.md).
 
 ## Open questions for the Qobuz plugin phase
 
