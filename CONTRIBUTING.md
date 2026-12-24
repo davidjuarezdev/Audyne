@@ -138,19 +138,20 @@ fail or never start without anything turning red, so check each one by name:
 |---|---|---|
 | CI | The `Lint (...)`, `Test (...)` and `Audit (...)` checks (an unrelated `Audit` failure is allowed, per rule 3) | Push a fix, or open the check's **Details** and click **Re-run jobs** |
 | CodeQL | The `CodeQL` and `Analyze (...)` checks | Open the `Analyze` check's **Details** and click **Re-run jobs** |
-| Claude's review | A **Code review** comment from `claude[bot]`, or its reply when asked with `@claude`, which names the commit (the automatic comment doesn't, and the `claude-review` check alone is not enough, see below) | Comment `@claude Please review this PR at its newest commit` |
+| Claude's review | A **Claude code review** comment from `claude[bot]` that names the commit it reviewed, and the `claude-review` check on that commit, which turns green only once that comment is posted. Or its reply when asked with `@claude`, which also names the commit | Re-run the red `claude-review` check (**Details**, then **Re-run jobs**), or comment `@claude Please review this PR at its newest commit` |
 | Greptile | The section it writes at the end of the PR description: a confidence score, a summary and the last commit it reviewed. Read it, not just the `Greptile Review` check, which stays green when Greptile declines | Comment `@greptileai` |
 | Codex | A **Codex Review Summary** comment, or a **Codex Review** with suggestions, naming the commit it reviewed | Comment `@codex review` |
 | CodeRabbit | The `CodeRabbit` check and its summary comment | Comment `@coderabbitai review` |
 
 A green check on a later push is not proof of a review. Greptile reviews a PR once on
 its own, when it is opened for review or marked **Ready for review**, and does not run on
-later pushes. The `claude-review` check runs and passes on every push, but it does not
-always post a new review. Its **Code review** comment names no commit, and its time
-does not prove which commit it read: a push during the review would be newer than what it
-saw. To know the commit, ask with `@claude`, naming the newest commit: its reply says
-which commit it reviewed. If commits after a reviewer's last review change the PR, ask it
-again as the table shows.
+later pushes. Claude's review is the one whose check you can trust: the `claude-review`
+check reviews the newest commit on every push to a PR that isn't a draft, its **Claude
+code review** comment names that commit, and the check is red when no review of it was
+posted. It is also red on a PR that changes `.github/workflows/claude-code-review.yml`,
+because the action only runs a review workflow that matches the copy on `main`: ask with
+`@claude` instead. If commits after a reviewer's last review change the PR, ask it again
+as the table shows.
 
 Codex also starts when a PR is opened for review or marked ready, not while it is a
 draft, and then reviews each new push by itself. CodeRabbit never starts on its own here
