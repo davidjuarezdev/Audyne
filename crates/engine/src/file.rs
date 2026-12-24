@@ -134,25 +134,50 @@ impl Drop for FileSink {
 /// truncation, so a part file another sink is writing is left untouched; one left by a crash
 /// holds no lock and is overwritten.
 fn open_locked(part: &Path) -> io::Result<File> {
-    let file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(part)?;
+    // A claim fails only when another sink renamed the file between our open and our lock:
+    // open again, which finds the next part file (or none). Give up after a few tries.
+    for _ in 0..3 {
+        let file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(part)?;
+        if let Some(file) = claim(file, part)? {
+            return Ok(file);
+        }
+    }
+    Err(busy(part))
+}
+
+/// Locks `file`, checks that `part` still names it, and empties it. `None` means another
+/// sink finished with it after we opened it: it is now that sink's final file, and must not
+/// be touched.
+fn claim(file: File, part: &Path) -> io::Result<Option<File>> {
     match file.try_lock() {
         Ok(()) => {}
-        Err(TryLockError::WouldBlock) => {
-            return Err(io::Error::new(
-                io::ErrorKind::ResourceBusy,
-                format!("another download is already writing {}", part.display()),
-            ));
-        }
+        Err(TryLockError::WouldBlock) => return Err(busy(part)),
         // Some file systems (some network shares) can't lock: write without it.
         Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Unsupported => {}
         Err(TryLockError::Error(error)) => return Err(error),
     }
+    let opened = same_file::Handle::from_file(file.try_clone()?)?;
+    let still_the_part = match same_file::Handle::from_path(part) {
+        Ok(at_path) => at_path == opened,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error),
+    };
+    if !still_the_part {
+        return Ok(None);
+    }
     file.set_len(0)?;
-    Ok(file)
+    Ok(Some(file))
+}
+
+fn busy(part: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::ResourceBusy,
+        format!("another download is already writing {}", part.display()),
+    )
 }
 
 /// After a rename, sync the folder too, so the new name survives a power cut. Unix only
@@ -196,4 +221,35 @@ pub async fn download_to_file(
         });
     }
     Ok(done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_file_renamed_after_it_was_opened_is_left_alone() {
+        // A second sink opens the part file; before it locks it, the first sink commits,
+        // renaming that same file to its final name and unlocking it.
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("track.flac");
+        let part = part_path(&target);
+        fs::write(&part, b"the finished track").unwrap();
+        let opened_too_early = OpenOptions::new().write(true).open(&part).unwrap();
+        fs::rename(&part, &target).unwrap();
+
+        assert!(claim(opened_too_early, &part).unwrap().is_none());
+        assert_eq!(fs::read(&target).unwrap(), b"the finished track");
+    }
+
+    #[test]
+    fn a_part_file_that_is_still_in_place_is_claimed_and_emptied() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("track.flac.part");
+        fs::write(&part, b"stale").unwrap();
+        let file = OpenOptions::new().write(true).open(&part).unwrap();
+
+        assert!(claim(file, &part).unwrap().is_some());
+        assert_eq!(fs::read(&part).unwrap(), b"");
+    }
 }
