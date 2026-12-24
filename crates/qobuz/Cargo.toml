@@ -24,6 +24,8 @@ hkdf = "0.13"
 sha2 = "0.11"
 
 [dev-dependencies]
+# The fallback test runs the real download runner over this plugin's routes (AUD-11).
+audyne-engine = { path = "../engine" }
 # Runs the async sign-in tests. (Tests also use serde_json, from [dependencies], to read
 # the recorded API responses in tests/fixtures.)
 tokio = { version = "1", features = ["macros", "rt"] }

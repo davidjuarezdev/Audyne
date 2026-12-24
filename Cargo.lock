@@ -58,6 +58,7 @@ name = "audyne-qobuz"
 version = "0.1.0"
 dependencies = [
  "aes",
+ "audyne-engine",
  "audyne-plugin-api",
  "base64",
  "cbc",
