@@ -13,15 +13,18 @@
 
 mod common;
 
+use audyne_engine::{MediaBody, MediaFetcher, Sink, download_track};
 use audyne_plugin_api::{
-    Codec, Container, Credentials, DownloadPlan, HttpRequest, Method, Quality, RouteId, Secret,
-    ServiceError, ServicePlugin, ServiceSession, Source,
+    Codec, Container, Credentials, DownloadPlan, HttpError, HttpRequest, Method, Quality, RouteId,
+    Secret, ServiceError, ServicePlugin, ServiceSession, Source, async_trait,
 };
 use audyne_qobuz::QobuzPlugin;
 use common::fake_http::{FakeHttp, query_of};
 use common::qbz1::{self as q, CONTENT_KEY, INFOS, SESSION_KEY};
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::io;
+use std::sync::{Arc, Mutex};
 
 const API: &str = "https://www.qobuz.com/api.json/0.2/";
 const LOGIN_PAGE: &str = "https://play.qobuz.com/login";
@@ -607,4 +610,202 @@ async fn plans_never_show_signed_urls_or_keys_in_debug_output() {
     let shown = format!("{:?}", qbz1_plan(&http).await.unwrap());
     assert!(!shown.contains("hmac=made-up"), "{shown}");
     assert!(!shown.contains("made-up-content"), "{shown}");
+}
+
+// ------------------------------------------------------------- the whole download, with fallback
+
+/// Media bytes by full URL, as the CDN would answer them, in two pieces each.
+#[derive(Default)]
+struct FakeCdn {
+    files: HashMap<String, (u16, Vec<u8>)>,
+    opened: Mutex<Vec<String>>,
+}
+
+impl FakeCdn {
+    fn on(mut self, url: &str, status: u16, body: Vec<u8>) -> Self {
+        self.files.insert(url.to_string(), (status, body));
+        self
+    }
+
+    /// The qbz-1 segments the plan lists, filled from [`SEGMENTS`].
+    fn with_stream(self, stream: &q::Stream) -> Self {
+        stream
+            .segments
+            .iter()
+            .enumerate()
+            .fold(self, |cdn, (n, segment)| {
+                cdn.on(
+                    &SEGMENTS.replace("$SEGMENT$", &n.to_string()),
+                    200,
+                    segment.clone(),
+                )
+            })
+    }
+
+    fn opened(&self) -> Vec<String> {
+        self.opened.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl MediaFetcher for FakeCdn {
+    async fn open(&self, request: HttpRequest) -> Result<Box<dyn MediaBody>, HttpError> {
+        self.opened.lock().unwrap().push(request.url.clone());
+        let (status, body) = self
+            .files
+            .get(&request.url)
+            .cloned()
+            .unwrap_or_else(|| panic!("no fake media for {:?}", request));
+        let half = body.len() / 2;
+        let mut pieces = vec![body[half..].to_vec(), body[..half].to_vec()];
+        pieces.retain(|p| !p.is_empty());
+        Ok(Box::new(CdnBody { status, pieces }))
+    }
+}
+
+struct CdnBody {
+    status: u16,
+    /// Reversed, so `pop` hands them out in order.
+    pieces: Vec<Vec<u8>>,
+}
+
+#[async_trait]
+impl MediaBody for CdnBody {
+    fn status(&self) -> u16 {
+        self.status
+    }
+
+    fn header(&self, _name: &str) -> Option<String> {
+        None
+    }
+
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, HttpError> {
+        Ok(self.pieces.pop())
+    }
+}
+
+/// The output file, in memory.
+#[derive(Default)]
+struct MemoryFile(Vec<u8>);
+
+impl Sink for MemoryFile {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.0.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn discard(&mut self) -> io::Result<()> {
+        self.0.clear();
+        Ok(())
+    }
+}
+
+/// qbz-1 answering with a stream of `stream`'s length (the init segment, then audio).
+fn qbz1_serving(stream: &q::Stream) -> impl FnOnce(FakeHttp) -> FakeHttp {
+    let audio_segments = stream.segments.len() - 1;
+    move |http| {
+        http.on(&url("session/start"), 200, session_start(LATER))
+            .on(
+                &url("file/url"),
+                200,
+                body("file-url-fmt27.json", |b| {
+                    b["key"] = json!(q::wrapped_key(&CONTENT_KEY, &SESSION_KEY));
+                    b["url_template"] = json!(SEGMENTS);
+                    b["n_segments"] = json!(audio_segments);
+                }),
+            )
+    }
+}
+
+/// The plain file's link, as the recorded getFileUrl answer gives it.
+fn legacy_file_url() -> String {
+    common::load("get-file-url-fmt27.json")["body"]["url"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[tokio::test]
+async fn when_get_file_url_fails_the_download_finishes_through_qbz1() {
+    let stream = q::stream();
+    let http = Arc::new(qobuz(|h| {
+        // The recorded refusal, for every region secret.
+        let refused = body("get-file-url-bad-signature.json", |_| {});
+        qbz1_serving(&stream)(h.on(&url("track/getFileUrl"), 400, refused))
+    }));
+    let cdn = FakeCdn::default().with_stream(&stream);
+    let mut file = MemoryFile::default();
+
+    let done = download_track(
+        session(&http).await.as_ref(),
+        &cdn,
+        TRACK,
+        Quality::HiRes192,
+        &mut file,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(done.route, QBZ1);
+    assert_eq!(done.quality, Quality::HiRes192);
+    assert_eq!(file.0, stream.flac, "the decrypted FLAC, whole");
+    assert_eq!(
+        cdn.opened().len(),
+        stream.segments.len(),
+        "only qbz-1 media"
+    );
+}
+
+#[tokio::test]
+async fn when_the_plain_files_link_is_refused_the_download_finishes_through_qbz1() {
+    let stream = q::stream();
+    let http = Arc::new(qobuz(|h| qbz1_serving(&stream)(legacy_ok(h))));
+    // getFileUrl answers, but its link has expired by the time the file is fetched.
+    let cdn = FakeCdn::default()
+        .on(&legacy_file_url(), 403, Vec::new())
+        .with_stream(&stream);
+    let mut file = MemoryFile::default();
+
+    let done = download_track(
+        session(&http).await.as_ref(),
+        &cdn,
+        TRACK,
+        Quality::HiRes192,
+        &mut file,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(done.route, QBZ1);
+    assert_eq!(file.0, stream.flac);
+    assert_eq!(
+        cdn.opened()[0],
+        legacy_file_url(),
+        "the plain file was tried first"
+    );
+}
+
+#[tokio::test]
+async fn the_plain_file_downloads_through_legacy_when_it_works() {
+    let http = Arc::new(qobuz(|h| qbz1_serving(&q::stream())(legacy_ok(h))));
+    let cdn = FakeCdn::default().on(&legacy_file_url(), 200, b"fLaC-plain-file".to_vec());
+    let mut file = MemoryFile::default();
+
+    let done = download_track(
+        session(&http).await.as_ref(),
+        &cdn,
+        TRACK,
+        Quality::HiRes192,
+        &mut file,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(done.route, LEGACY);
+    assert_eq!(file.0, b"fLaC-plain-file");
+    assert_eq!(
+        http.count(&url("session/start")),
+        0,
+        "qbz-1 was never asked"
+    );
 }
