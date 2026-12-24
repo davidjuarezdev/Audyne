@@ -10,7 +10,8 @@
 //! So far it has:
 //!
 //! - [`QobuzPlugin`]: link parsing and sign-in, browser first, email and password as the
-//!   fallback (AUD-31). Its session looks up tracks and albums; download routes come next.
+//!   fallback (AUD-31). Its session looks up tracks and albums and plans downloads through
+//!   both routes, [`LEGACY`] then [`QBZ1`] (AUD-11).
 //! - [`qbz1`]: the qbz-1 decryptor, which turns the encrypted segments back into one plain
 //!   FLAC file and fails when a segment is skipped, repeated or missing, or its structure
 //!   or length is wrong (AUD-12).
@@ -24,9 +25,12 @@ mod api;
 pub mod parse;
 mod plugin;
 pub mod qbz1;
+mod routes;
 mod session;
+mod sign;
 mod urls;
 mod web_player;
 
 pub use plugin::QobuzPlugin;
+pub use routes::{LEGACY, QBZ1};
 pub use session::QobuzSession;
