@@ -14,10 +14,11 @@ number. Write it for a reader who wants to know what changed, not how.
 - Qobuz download routes: the plain file (`getFileUrl`, signed with the web player's region
   secrets) first, the encrypted qbz-1 stream second, each reporting the quality Qobuz really
   serves. Tested against the recorded responses. (#14)
-- qbz-1 decryption: Qobuz's encrypted segments are turned back into the original FLAC. A
-  skipped, repeated or missing segment, or one whose structure or length doesn't match what
-  the init segment promised, is an error instead of a file that cuts out. Tested with
-  streams the tests encrypt themselves. (#12)
+- qbz-1 decryption: Qobuz's encrypted segments are turned back into the original FLAC. The
+  decryptor refuses a skipped or repeated segment index, a segment with the wrong structure
+  or a length other than the init segment promised, and a stream that ends before every
+  promised segment, instead of writing a file that cuts out. Tested with streams the tests
+  encrypt themselves. (#12)
 - Qobuz sign-in: browser (OAuth) first, email and password as the fallback; the session
   checks the token, reports the account's plan and looks up tracks and albums. Qobuz links
   are recognised. Tested offline with a fake HTTP client. (#11)
