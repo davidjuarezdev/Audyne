@@ -171,8 +171,10 @@ No comments does not mean reviewed. A reviewer with nothing to say still leaves 
 that it ran, such as Greptile's "0 comments added" or Codex's summary. If there is no
 sign at all, it never started.
 
-If a reviewer failed or never started, tell David, find out why (its check's **Details**
-or its comment usually say), and ask it again as the table shows. If any reviewer
+If a reviewer failed, declined or never started, tell David, find out why (its check's
+**Details** or its comment usually say), and ask it again as the table shows. Asking
+again may not help a reviewer that declines on purpose, such as Greptile refusing some
+code. If any reviewer
 failed, declined or never started and still can't finish (apart from the unrelated
 `Audit` failure in rule 3), the PR waits until David decides to merge without it.
 Claude lists all six, with their status and commit, before it calls one of its PRs
