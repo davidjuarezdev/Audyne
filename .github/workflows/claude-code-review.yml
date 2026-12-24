@@ -22,10 +22,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # A newer push to the same PR cancels a review still running for an older
-    # commit, so Claude's usage goes on the newest commit.
+    # commit, so Claude's usage goes on the newest commit. A re-run doesn't cancel
+    # anything: it waits for the running review, so re-running an older commit's
+    # job can't stop the newest commit's review.
     concurrency:
       group: claude-review-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.run_attempt == '1' }}
     permissions:
       contents: read
       pull-requests: read
@@ -36,6 +38,12 @@ jobs:
       REPO: ${{ github.repository }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      # The last non-blank line of each of Claude's PR comments. A review ends with
+      # its marker line, so a marker shown earlier in a comment, for example in a
+      # code block that explains it, doesn't count as a review.
+      LAST_LINES: >-
+        .[] | select(.user.login == "claude[bot]") | (.body // "")
+        | split("\n") | map(select(test("\\S"))) | last // empty
 
     steps:
       - name: Look for an earlier review of this commit
@@ -50,11 +58,12 @@ jobs:
             echo "::error::Commit $HEAD_SHA is no longer the newest commit on this PR ($current is), so this run doesn't review it. The run for $current does."
             exit 1
           fi
-          # Only a marker on a line of its own counts, so a comment that quotes one
-          # in a sentence or a code span doesn't mark a commit as reviewed.
-          comments=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" \
-            --jq '.[] | select(.user.login == "claude[bot]") | .body')
-          printf '%s\n' "$comments" \
+          # Only a marker that is the whole last line of a comment counts, so one
+          # quoted in a sentence, a code span or a code block doesn't mark a commit
+          # as reviewed.
+          last_lines=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" \
+            --jq "$LAST_LINES")
+          printf '%s\n' "$last_lines" \
             | { grep -oE '^<!-- claude-code-review sha=[0-9a-f]{40} -->[[:space:]]*$' || true; } \
             | { grep -oE '[0-9a-f]{40}' || true; } > "$RUNNER_TEMP/reviewed-commits.txt"
           if grep -qx "$HEAD_SHA" "$RUNNER_TEMP/reviewed-commits.txt"; then
@@ -109,7 +118,7 @@ jobs:
             4. Look for real problems that this PR brings in: code that won't compile or parse, logic that gives wrong results, errors that are dropped or that lose data, security problems, workflow YAML that GitHub can't run, and clear breaks of a written repository rule (quote the rule). Don't report style, nitpicks, anything that CI's lint or tests will catch, problems that were there before this PR, or guesses that the code doesn't back up.
             5. Check each finding again against the code, and keep only the ones you are sure of. If an earlier review of yours reported a finding and a reply answered it, don't repeat it, unless this commit still has the problem; then say so.
             6. Post one inline comment per finding with `mcp__github_inline_comment__create_inline_comment`, with `confirmed: true`, on the lines as they are in this commit. Say what is wrong, why it matters and how to fix it.
-            7. Always finish with exactly one summary comment, even when you found nothing. Write it to the file `claude-review-comment.md` with the Write tool, then post it with `gh pr comment ${{ github.event.pull_request.number }} --body-file claude-review-comment.md`. Use this form, and copy the last line exactly:
+            7. Always finish with exactly one summary comment, even when you found nothing. Write it to the file `claude-review-comment.md` with the Write tool, then post it with `gh pr comment ${{ github.event.pull_request.number }} --body-file claude-review-comment.md`. Use this form, and copy the last line exactly, with nothing after it:
 
             ```
             ## Claude code review: `<first 7 characters of the commit>`
@@ -126,15 +135,19 @@ jobs:
 
             Use `gh` for GitHub, not web fetch. Post nothing else on the PR.
 
+      # Runs even when an earlier step failed, so the check always says why the
+      # commit has no review.
       - name: Check that Claude posted its review
-        if: steps.earlier.outputs.reviewed != 'true'
+        if: >-
+          ${{ !cancelled() && steps.earlier.outcome == 'success' &&
+          steps.earlier.outputs.reviewed != 'true' }}
         shell: bash
         env:
           # Empty when the action exited before starting Claude.
           SESSION_ID: ${{ steps.claude-review.outputs.session_id }}
         run: |
           posted=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" \
-            --jq '.[] | select(.user.login == "claude[bot]") | .body' \
+            --jq "$LAST_LINES" \
             | grep -cE "^<!-- claude-code-review sha=$HEAD_SHA -->[[:space:]]*$" || true)
           if [ "${posted:-0}" -gt 0 ]; then
             echo "Claude's review of commit $HEAD_SHA is on the PR."
