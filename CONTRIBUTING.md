@@ -135,16 +135,22 @@ fail or never start without anything turning red, so check each one by name:
 |---|---|---|
 | CI | The `Lint (...)`, `Test (...)` and `Audit (...)` checks | Push a fix, or open the check's **Details** and click **Re-run jobs** |
 | CodeQL | The `CodeQL` and `Analyze (...)` checks | Open the `Analyze` check's **Details** and click **Re-run jobs** |
-| Claude's review | The `claude-review` check, then a **Code review** comment | Open the check's **Details** and click **Re-run jobs** |
+| Claude's review | A **Code review** comment from `claude[bot]`, or its reply when asked with `@claude` (the `claude-review` check alone is not enough, see below) | Comment `@claude Please review this PR at its newest commit` |
 | Greptile | The `Greptile Review` check ("N files reviewed"), and a summary it adds to the end of the PR description, naming the last commit it reviewed | Comment `@greptileai` |
 | Codex | A **Codex Review Summary** comment, or a **Codex Review** with suggestions, naming the commit it reviewed | Comment `@codex review` |
 | CodeRabbit | The `CodeRabbit` check and its summary comment | Comment `@coderabbitai review` |
 
-Codex starts when a PR is opened for review or a draft is marked **Ready for review**,
-not while it is a draft. CodeRabbit never starts on its own here (the repository has fewer
-than 10 stars): its check says "Review skipped" until someone asks it. It also allows
-about one review an hour across all PRs, and a request sent before that is silently
-ignored, so check that its summary says it is processing.
+A green check on a later push is not proof of a review. Claude's review and Greptile
+review a PR once on their own, when it is opened for review or marked **Ready for
+review**. After that, the `claude-review` check still runs and passes on every push, but
+it posts nothing new, and Greptile does not run at all. If commits after their review
+change the PR, ask both again as the table shows.
+
+Codex also starts when a PR is opened for review or marked ready, not while it is a
+draft, and then reviews each new push by itself. CodeRabbit never starts on its own here
+(the repository has fewer than 10 stars): its check says "Review skipped" until someone
+asks it. It also allows about one review an hour across all PRs, and a request sent
+before that is silently ignored, so check that its summary says it is processing.
 
 Give each reviewer one of four statuses, with the commit it covered:
 
