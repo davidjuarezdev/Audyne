@@ -57,6 +57,13 @@ number. Write it for a reader who wants to know what changed, not how.
 - ADR 0006 (plugins call APIs through a host-injected `HttpClient`) accepted with PR #4;
   ADR 0002 amended to match. (#5)
 
+### Fixed
+- Claude's automatic PR review now reviews the newest commit on every push to a PR that is
+  open for review, and names the commit in its comment. Before, it stopped once it had
+  commented on a PR, and its "No issues found" comments came from runs that skipped the
+  review plugin's review agents. The `claude-review` check now fails if no review of the
+  commit was posted. (#21)
+
 ### Security
 - qobuz-probe: update `serde_json` 1.0.154 to 1.0.157 for RUSTSEC-2026-0649 and
   RUSTSEC-2026-0650. (#5)
