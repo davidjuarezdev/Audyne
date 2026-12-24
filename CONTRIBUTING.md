@@ -15,10 +15,14 @@ workflow is in [ADR 0005](docs/adr/0005-main-known-good-branch-per-change.md).
    by a newly published advisory for a dependency this PR did not touch: that gets its own
    fix PR instead of blocking unrelated work (R-80). If this PR added or updated the
    flagged dependency, fix it here. See [CI](#ci) below.
-4. **Never commit secrets:** tokens, passwords, cookies, session IDs, keys, or unredacted
+4. **Every reviewer must finish before you merge.** CI, CodeQL, Claude's review, Greptile,
+   Codex and CodeRabbit each review the PR. A reviewer that failed, declined or never
+   started holds the merge until it is retried and finishes, or until David decides to
+   merge without it (see [Check that every reviewer finished](#check-that-every-reviewer-finished)).
+5. **Never commit secrets:** tokens, passwords, cookies, session IDs, keys, or unredacted
    API responses. If one slips in, change the password or revoke the token first, then
    clean up.
-5. **Big decisions get an ADR** ([docs/adr](docs/adr/)); **features get a short spec first**
+6. **Big decisions get an ADR** ([docs/adr](docs/adr/)); **features get a short spec first**
    (see [Spec first](#spec-first-for-features)).
 
 ## Words you will see
@@ -119,12 +123,54 @@ In Progress.
   updates by itself. A red `Audit` check is the one exception in rule 3: read why it
   failed, and if the flagged crate is not one this PR changed, merge anyway and fix the
   advisory in its own PR.
-- The Claude review workflow also comments on the PR. Treat its comments as suggestions.
+- Review bots also comment on the PR. Treat their comments as suggestions: fix what is
+  right, and say why when you don't.
+
+#### Check that every reviewer finished
+
+Six reviewers look at every PR. Each one reports somewhere different, and a reviewer can
+fail or never start without anything turning red, so check each one by name:
+
+| Reviewer | Where its result shows | How to ask it again |
+|---|---|---|
+| CI | The `Lint (...)`, `Test (...)` and `Audit (...)` checks | Push a fix, or open the check's **Details** and click **Re-run jobs** |
+| CodeQL | The `CodeQL` and `Analyze (...)` checks | Open the `Analyze` check's **Details** and click **Re-run jobs** |
+| Claude's review | The `claude-review` check, then a **Code review** comment | Open the check's **Details** and click **Re-run jobs** |
+| Greptile | The `Greptile Review` check ("N files reviewed"), and a summary it adds to the end of the PR description, naming the last commit it reviewed | Comment `@greptileai` |
+| Codex | A **Codex Review Summary** comment, or a **Codex Review** with suggestions, naming the commit it reviewed | Comment `@codex review` |
+| CodeRabbit | The `CodeRabbit` check and its summary comment | Comment `@coderabbitai review` |
+
+Codex starts when a PR is opened for review or a draft is marked **Ready for review**,
+not while it is a draft. CodeRabbit never starts on its own here (the repository has fewer
+than 10 stars): its check says "Review skipped" until someone asks it. It also allows
+about one review an hour across all PRs, and a request sent before that is silently
+ignored, so check that its summary says it is processing.
+
+Give each reviewer one of four statuses, with the commit it covered:
+
+- **Completed:** it reviewed the PR. Note the commit, so it is clear whether later
+  commits were reviewed too.
+- **Failed:** it started but stopped with an error, such as a red check or Codex's
+  "unknown error".
+- **Declined:** it ran but chose not to review, such as CodeRabbit's "Review skipped" or
+  a refusal to look at some of the code.
+- **Never started:** no check, comment or review from it on this PR.
+
+No comments does not mean reviewed. A reviewer with nothing to say still leaves a sign
+that it ran, such as Greptile's "0 comments added" or Codex's summary. If there is no
+sign at all, it never started.
+
+If a reviewer failed or never started, tell David, find out why (its check's **Details**
+or its comment usually say), and ask it again as the table shows. If any reviewer
+failed, declined or never started and still can't finish, the PR waits until David
+decides to merge without it. Claude lists all six, with their status and commit, before
+it calls one of its PRs clear to merge.
 
 ### 7. Merge
 
 When the Lint and Test checks are green (and Audit too, or its failure is unrelated, per
-rule 3) and you are happy, click **Merge pull request** (the "Create a merge
+rule 3), every reviewer has finished or David has decided to go ahead without it (rule 4),
+and you are happy, click **Merge pull request** (the "Create a merge
 commit" option, as used so far). GitHub opens a **Confirm merge** box with two fields;
 fill them in as described in [The merge commit's text](#the-merge-commits-text), then
 click **Confirm merge**. Then click **Delete branch** on the PR page, unless GitHub
