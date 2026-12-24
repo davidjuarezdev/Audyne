@@ -6,7 +6,7 @@ use crate::{DownloadError, Downloaded, MediaFetcher, Sink, download_track};
 use audyne_plugin_api::{Quality, ServiceSession};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, BufWriter, Write};
+use std::io::{self, BufWriter, Seek, Write};
 use std::path::{Path, PathBuf};
 
 /// Where the bytes of `target` go until the download is complete: `<target>.part`.
@@ -92,11 +92,22 @@ impl FileSink {
         // Remove the name while the file is still open and locked, then close it. Closing
         // first would let another sink claim the part file just before we removed it. Both
         // Unix and Windows allow it: std opens files with delete sharing on Windows.
-        let removed = fs::remove_file(&self.part);
-        self.file = None;
-        match removed {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        // If removing fails, the file stays open and locked, so a retry (the next `discard`
+        // or `Drop`) still owns it and can't remove a part file another sink has claimed. It
+        // is emptied instead, so a later write still starts from nothing.
+        match fs::remove_file(&self.part) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                if let Some(writer) = self.file.take() {
+                    // Drop the buffered bytes unwritten, then empty the file.
+                    let (mut file, _unwritten) = writer.into_parts();
+                    if file.set_len(0).and_then(|()| file.rewind()).is_ok() {
+                        self.file = Some(BufWriter::new(file));
+                    }
+                }
+                Err(error)
+            }
             _ => {
+                self.file = None;
                 self.part_on_disk = false;
                 Ok(())
             }
@@ -259,5 +270,37 @@ mod tests {
 
         assert!(claim(file, &part).unwrap().is_some());
         assert_eq!(fs::read(&part).unwrap(), b"");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_part_file_that_cannot_be_removed_stays_locked_and_is_emptied() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("music");
+        fs::create_dir(&folder).unwrap();
+        let target = folder.join("track.flac");
+        let part = part_path(&target);
+        let mut sink = FileSink::new(&target);
+        sink.write(b"from the first route").unwrap();
+
+        // A read-only folder: the part file can't be removed.
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+        let discarded = sink.discard();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+        if discarded.is_ok() {
+            // Running as root, which ignores folder permissions: nothing to check here.
+            return;
+        }
+
+        assert_eq!(fs::read(&part).unwrap(), b"", "the old bytes were kept");
+        let other = OpenOptions::new().write(true).open(&part).unwrap();
+        assert!(
+            matches!(other.try_lock(), Err(TryLockError::WouldBlock)),
+            "the lock was let go"
+        );
+        drop(other);
+        drop(sink);
+        assert!(!part.exists(), "Drop removed it once it could");
     }
 }
