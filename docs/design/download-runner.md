@@ -117,21 +117,25 @@ trying the next route, so bytes from two routes never mix. On success the runner
 the caller commits.
 
 **The file sink (AUD-17).** `FileSink::new(target)` writes to `<target>.part`, created on
-the first write (a stale part file from an earlier crash is overwritten). `discard`
-removes it. `commit` flushes and syncs the file, then renames it to `target`, replacing a
-file already there; committing a sink that got no bytes, or one with a write that failed
-partway, is an error and creates nothing. Dropping the sink without committing removes the
-part file, which covers a task that stops partway or a panic. `download_to_file` runs
-`download_track` into a `FileSink` and commits only on success, so the final name appears
-only after the last byte and the decryptor's `finish()` succeed. The part file is locked
-while a sink writes it, so a second download of the same track at the same time fails
-instead of mixing its bytes in. That needs a file system that can lock files: on one that
-can't (some network shares), the sink writes without the lock and gives no such
-protection. A target whose name ends in `.part` is refused, so one download's final name
-can't be another's part file. Trailing dots and spaces are ignored for that check, because
-Windows drops them (`track.flac.part.` opens `track.flac.part`). A part file that is a
-link, or another name for the track already saved, is refused before it is emptied, so the
-file it leads to is left whole. On Unix, `commit` also tries to sync the folder, so the
+the first write that has bytes (a stale part file from an earlier crash is overwritten; an
+empty write creates and changes nothing). `discard` removes it. `commit` flushes and syncs
+the file, then renames it to `target`, replacing a file already there; committing a sink
+that got no bytes, or one with a write that failed partway, is an error and creates
+nothing. Dropping the sink without committing removes the part file, which covers a task
+that stops partway or a panic. Removal is best effort: if it fails, the failure is logged
+and the part file stays until the next download of that track overwrites it.
+`download_to_file` runs `download_track` into a `FileSink` and commits only on success, so
+the final name appears only after the last byte and the decryptor's `finish()` succeed.
+The part file is locked while a sink writes it, so a second download of the same track at
+the same time fails instead of mixing its bytes in. That needs a file system that can lock
+files: on one that can't (some network shares), the sink writes without the lock and gives
+no such protection. A target whose name ends in `.part` is refused, so one download's
+final name can't be another's part file. Trailing dots and spaces are ignored for that
+check, because Windows drops them (`track.flac.part.` opens `track.flac.part`). A part
+entry that isn't a plain file (a symlink, a folder, a FIFO), or that is a hard link to the
+track already saved, is refused before anything is emptied. A hard link to some other file
+is not detected; nothing in Audyne makes hard links. A target with no file name, or ending
+in a separator, is refused too. On Unix, `commit` also tries to sync the folder, so the
 new name survives a power cut; that step is best effort, and a commit still succeeds if it
 fails (the failure is logged). Power loss mid-download can still leave a `.part` file
 behind; the next download of the same track that writes bytes overwrites it.
