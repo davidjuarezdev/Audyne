@@ -114,3 +114,6 @@ This is the one instruction file for every agent. Claude Code reads `AGENTS.md` 
 there is no `CLAUDE.md` or `CLAUDE.local.md` in the folder it starts in or any folder
 above it, so don't add one. If one is ever needed, it should hold the single line
 `@AGENTS.md`, which imports this file.
+
+On a pull request, the Claude workflows on GitHub follow the copy of this file on `main`,
+not the pull request's copy, so a change to it takes effect once it merges.
