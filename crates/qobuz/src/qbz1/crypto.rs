@@ -44,6 +44,10 @@ pub(crate) fn derive_session_key(infos: &str) -> Result<[u8; 16], ServiceError> 
     let mut parts = infos.split('.');
     let salt = base64url(parts.next(), "the salt in infos")?;
     let info = base64url(parts.next(), "the info in infos")?;
+    if parts.next().is_some() {
+        // A field we don't know could change the meaning; never guess with key material.
+        return Err(fail("infos has more than two fields"));
+    }
     let mut key = [0u8; 16];
     HkdfSha256::new(Some(&salt), &QBZ_IKM)
         .expand(&info, &mut key)
@@ -66,6 +70,9 @@ pub(crate) fn unwrap_content_key(
     let iv: [u8; 16] = base64url(parts.next(), "the track key's IV")?
         .try_into()
         .map_err(|_| fail("the track key's IV is not 16 bytes"))?;
+    if parts.next().is_some() {
+        return Err(fail("the track key has more than three fields"));
+    }
     let plain = Aes128CbcDec::new(session_key.into(), (&iv).into())
         .decrypt_padded::<aes::cipher::block_padding::Pkcs7>(&mut wrapped)
         .map_err(|_| fail("could not unwrap the track key (wrong session key?)"))?;

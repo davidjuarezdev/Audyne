@@ -13,7 +13,8 @@
 //!   fallback (AUD-31). Its session looks up tracks and albums and plans downloads through
 //!   both routes, [`LEGACY`] then [`QBZ1`] (AUD-11).
 //! - [`qbz1`]: the qbz-1 decryptor, which turns the encrypted segments back into one plain
-//!   FLAC file and fails on a missing or damaged segment (AUD-12).
+//!   FLAC file and fails when a segment is skipped, repeated or missing, or its structure
+//!   or length is wrong (AUD-12).
 //! - [`parse`]: lenient parsers for the Qobuz API responses the routes need (AUD-14).
 //! - Test fixtures: real API responses recorded by the Phase 0 probe and redacted, plus two
 //!   hand-written ones, in `tests/fixtures`. Every Qobuz story tests against them offline.

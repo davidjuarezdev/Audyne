@@ -4,9 +4,12 @@
 //! The host feeds it the segments of a `Source::Segmented` plan in order. Segment 0, the init
 //! segment, gives back the FLAC stream header; each audio segment gives back its decrypted
 //! frames, checked against the length the init segment promised; `finish` fails unless
-//! every promised segment arrived. So a missing, repeated, skipped or damaged segment stops
-//! the download with `ServiceError::Decrypt` (the host then tries the next route) instead of
-//! leaving a FLAC that cuts out halfway.
+//! every promised segment arrived. So a skipped, repeated or missing segment, or one that is
+//! malformed or the wrong length, stops the download with `ServiceError::Decrypt` (the host
+//! then tries the next route) instead of leaving a FLAC that cuts out halfway.
+//!
+//! These checks are structural: no checksum is verified, so a segment swapped with
+//! another of the same length, or a same-length change to its bytes, is not detected here.
 //!
 //! The decryptor is pure computation: bytes in, bytes out, no I/O (contract decision 4).
 
