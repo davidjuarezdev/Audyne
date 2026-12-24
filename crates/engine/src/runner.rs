@@ -19,6 +19,9 @@ pub struct Downloaded {
     pub format: AudioFormat,
     /// How many bytes the serving route wrote to the sink.
     pub bytes: u64,
+    /// The routes tried before this one, in order, with why each failed. Empty when the
+    /// first route served.
+    pub attempts: Vec<Attempt>,
 }
 
 /// One route that was tried and failed, with why.
@@ -107,8 +110,9 @@ pub async fn download_track(
         };
 
         let error = match outcome {
-            Ok(done) => {
+            Ok(mut done) => {
                 tracing::info!(%route, bytes = done.bytes, "route served the track");
+                done.attempts = attempts;
                 return Ok(done);
             }
             Err(RouteError::Sink(source)) => {
@@ -205,6 +209,7 @@ async fn run_plan(
         quality: plan.quality,
         format: plan.format,
         bytes: out.bytes,
+        attempts: Vec::new(),
     })
 }
 

@@ -23,7 +23,7 @@ runner (crates/engine)                               plugin session
       Direct:    stream chunks ─▶ decryptor? ─▶ sink
       Segmented: each segment  ─▶ decryptor  ─▶ sink
     decryptor.finish() ─▶ final bytes ─▶ sink
-    ok  ──▶ return Downloaded { route, quality, format, bytes }
+    ok  ──▶ return Downloaded { route, quality, format, bytes, attempts }
     err ──▶ sink.discard(); next route only if err.try_next_route()
 ```
 
@@ -123,8 +123,10 @@ already there; committing a sink that got no bytes is an error and creates nothi
 the sink without committing removes the part file, which covers a task that stops partway or
 a panic. `download_to_file` runs `download_track` into a `FileSink` and commits only on
 success, so the final name appears only after the last byte and the decryptor's `finish()`
-succeed. Power loss mid-download can still leave a `.part` file behind; the next download of
-the same track overwrites it.
+succeed. The part file is locked while a sink writes it, so a second download of the same
+track at the same time fails instead of mixing its bytes in. On Unix, `commit` also syncs the
+folder, so the new name survives a power cut. Power loss mid-download can still leave a
+`.part` file behind; the next download of the same track that writes bytes overwrites it.
 
 **When the sink itself fails**, the download stops: no other route is tried, because a full
 disk or a missing folder will fail the next route too. `ServiceError` describes the service,

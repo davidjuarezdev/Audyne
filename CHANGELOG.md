@@ -20,7 +20,9 @@ number. Write it for a reader who wants to know what changed, not how.
 - Downloads are saved atomically: the bytes go to `<name>.part`, which is renamed to the
   final name only once the whole track has arrived and decrypted. A download that fails or
   is interrupted leaves no file under the final name, and a file already there is replaced
-  only by a complete one. (#18)
+  only by a complete one. Two downloads of the same track at once can't mix their bytes,
+  and a finished download also reports the routes that failed before the one that served.
+  (#18)
 - Qobuz download routes: the plain file (`getFileUrl`, signed with the web player's region
   secrets) first, the encrypted qbz-1 stream second, each reporting the quality Qobuz really
   serves (read from the file's bit depth and sample rate, or from its format when Qobuz
