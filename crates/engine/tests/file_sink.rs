@@ -115,6 +115,37 @@ fn a_new_download_replaces_the_old_file_only_when_complete() {
 }
 
 #[test]
+fn a_commit_that_fails_leaves_no_part_file() {
+    // A folder already holds the final name, so the rename fails.
+    let dir = folder();
+    let target = dir.path().join("track.flac");
+    fs::create_dir(&target).unwrap();
+    let mut sink = FileSink::new(&target);
+    sink.write(b"fLaC").unwrap();
+
+    assert!(sink.commit().is_err());
+    assert_eq!(names_in(dir.path()), ["track.flac"]);
+    assert!(target.is_dir(), "the folder is left alone");
+}
+
+#[test]
+fn an_empty_write_creates_nothing_and_cannot_be_committed() {
+    let dir = folder();
+    let target = dir.path().join("track.flac");
+    fs::write(&target, b"old file").unwrap();
+    let mut sink = FileSink::new(&target);
+
+    sink.write(b"").unwrap();
+    assert_eq!(names_in(dir.path()), ["track.flac"], "no part file yet");
+    assert!(sink.commit().is_err());
+    assert_eq!(
+        fs::read(&target).unwrap(),
+        b"old file",
+        "the old track is kept"
+    );
+}
+
+#[test]
 fn a_missing_folder_fails_on_the_first_write() {
     let dir = folder();
     let mut sink = FileSink::new(dir.path().join("no-such-folder").join("track.flac"));

@@ -26,6 +26,9 @@ pub struct FileSink {
     target: PathBuf,
     part: PathBuf,
     file: Option<BufWriter<File>>,
+    /// The part file is on disk and is this sink's to remove. Kept apart from `file`, so a
+    /// commit that fails after closing the file still removes it.
+    part_on_disk: bool,
 }
 
 impl FileSink {
@@ -36,6 +39,7 @@ impl FileSink {
             target,
             part,
             file: None,
+            part_on_disk: false,
         }
     }
 
@@ -52,29 +56,45 @@ impl FileSink {
             ));
         };
         // Flush and sync before the rename, so the final name never points at bytes that are
-        // still only in memory.
+        // still only in memory. If any step fails, dropping `self` removes the part file.
         let file = file.into_inner().map_err(io::IntoInnerError::into_error)?;
         file.sync_all()?;
         drop(file);
         fs::rename(&self.part, &self.target)?;
+        self.part_on_disk = false;
         Ok(self.target.clone())
     }
 
     fn remove_part(&mut self) -> io::Result<()> {
         // Close the file first: Windows will not remove a file that is still open.
         self.file = None;
+        if !self.part_on_disk {
+            return Ok(());
+        }
         match fs::remove_file(&self.part) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            other => other,
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => {
+                self.part_on_disk = false;
+                Ok(())
+            }
         }
     }
 }
 
 impl Sink for FileSink {
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        // No bytes, no part file: a sink that only ever got empty writes has nothing to
+        // commit, and must not replace a track already saved under the final name.
+        if bytes.is_empty() {
+            return Ok(());
+        }
         let file = match &mut self.file {
             Some(file) => file,
-            None => self.file.insert(BufWriter::new(File::create(&self.part)?)),
+            None => {
+                let created = File::create(&self.part)?;
+                self.part_on_disk = true;
+                self.file.insert(BufWriter::new(created))
+            }
         };
         file.write_all(bytes)
     }
@@ -87,7 +107,7 @@ impl Sink for FileSink {
 impl Drop for FileSink {
     fn drop(&mut self) {
         // A committed sink has already renamed its part file, so there is nothing to remove.
-        if self.file.is_some()
+        if self.part_on_disk
             && let Err(error) = self.remove_part()
         {
             tracing::warn!(%error, part = %self.part.display(), "could not remove the partial file");
