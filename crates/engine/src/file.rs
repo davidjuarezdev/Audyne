@@ -43,6 +43,9 @@ pub struct FileSink {
     /// kept open and locked, so no other sink can claim it, and the next write empties it
     /// first.
     stale: bool,
+    /// A write failed partway, so the part file may hold only some of what it was given.
+    /// `commit` refuses until a discard clears it.
+    write_failed: bool,
 }
 
 impl FileSink {
@@ -56,6 +59,7 @@ impl FileSink {
             part_on_disk: false,
             has_bytes: false,
             stale: false,
+            write_failed: false,
         }
     }
 
@@ -63,7 +67,8 @@ impl FileSink {
     /// already there. Returns the final path.
     ///
     /// Committing a sink nothing was written to is an error: an empty file is never a
-    /// track, and no file is created.
+    /// track, and no file is created. So is committing after a failed write, which may have
+    /// left only part of its bytes in the file.
     pub fn commit(self) -> io::Result<PathBuf> {
         let target = self.target.clone();
         self.commit_to(target)
@@ -75,6 +80,11 @@ impl FileSink {
     pub fn commit_to(mut self, target: impl Into<PathBuf>) -> io::Result<PathBuf> {
         let target = target.into();
         refuse_part_name(&target)?;
+        if self.write_failed {
+            return Err(io::Error::other(
+                "an earlier write failed, so the download may be incomplete",
+            ));
+        }
         // Checked before taking the file, so a part file left by a failed discard stays with
         // `self` and is removed when it drops.
         let file = match self.file.take() {
@@ -127,6 +137,7 @@ impl FileSink {
         // is emptied instead, so a later write still starts from nothing; if even that fails,
         // it is marked stale and the next write empties it first.
         self.has_bytes = false;
+        self.write_failed = false;
         match fs::remove_file(&self.part) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
                 if let Some(writer) = self.file.take() {
@@ -166,12 +177,15 @@ impl Sink for FileSink {
             }
             None => {
                 refuse_part_name(&self.target)?;
-                let opened = open_locked(&self.part)?;
+                let opened = open_locked(&self.part, &self.target)?;
                 self.part_on_disk = true;
                 self.file.insert(BufWriter::new(opened))
             }
         };
-        file.write_all(bytes)?;
+        if let Err(error) = file.write_all(bytes) {
+            self.write_failed = true;
+            return Err(error);
+        }
         self.has_bytes = true;
         Ok(())
     }
@@ -194,8 +208,16 @@ impl Drop for FileSink {
 
 /// Opens `part` for writing and locks it, then empties it. The lock comes before the
 /// truncation, so a part file another sink is writing is left untouched; one left by a crash
-/// holds no lock and is overwritten.
-fn open_locked(part: &Path) -> io::Result<File> {
+/// holds no lock and is overwritten. A part file that is a link, or another name for the
+/// track already saved under `target`, is refused before anything is emptied, so the file it
+/// leads to is left whole.
+fn open_locked(part: &Path, target: &Path) -> io::Result<File> {
+    if fs::symlink_metadata(part).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is a link, not a download in progress", part.display()),
+        ));
+    }
     // A claim fails only when another sink renamed the file between our open and our lock:
     // open again, which finds the next part file (or none). Give up after a few tries.
     for _ in 0..3 {
@@ -204,7 +226,7 @@ fn open_locked(part: &Path) -> io::Result<File> {
             .create(true)
             .truncate(false)
             .open(part)?;
-        if let Some(file) = claim(file, part)? {
+        if let Some(file) = claim(file, part, target)? {
             return Ok(file);
         }
     }
@@ -214,7 +236,7 @@ fn open_locked(part: &Path) -> io::Result<File> {
 /// Locks `file`, checks that `part` still names it, and empties it. `None` means another
 /// sink finished with it after we opened it: it is now that sink's final file, and must not
 /// be touched.
-fn claim(file: File, part: &Path) -> io::Result<Option<File>> {
+fn claim(file: File, part: &Path, target: &Path) -> io::Result<Option<File>> {
     match file.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => return Err(busy(part)),
@@ -224,6 +246,18 @@ fn claim(file: File, part: &Path) -> io::Result<Option<File>> {
     }
     if !still_names(&file, part)? {
         return Ok(None);
+    }
+    // A hard link to the saved track, or a link swapped in after the check in
+    // `open_locked`: emptying it would empty the track.
+    if is_file_at(&file, target)? {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "{} is another name for {}, not a download in progress",
+                part.display(),
+                target.display()
+            ),
+        ));
     }
     file.set_len(0)?;
     Ok(Some(file))
@@ -255,12 +289,24 @@ fn refuse_part_name(target: &Path) -> io::Result<()> {
 
 /// Whether `path` still names the open `file`. On Unix this compares device and inode from
 /// metadata, which needs no read permission on the file (a stale part file may be
-/// write-only).
+/// write-only). It reads the entry itself, not what it links to, so a link put in place of
+/// the part file never counts as it.
 #[cfg(unix)]
 fn still_names(file: &File, path: &Path) -> io::Result<bool> {
+    same_inode(file, fs::symlink_metadata(path))
+}
+
+/// Whether `path`, or the file it links to, is the open `file`.
+#[cfg(unix)]
+fn is_file_at(file: &File, path: &Path) -> io::Result<bool> {
+    same_inode(file, fs::metadata(path))
+}
+
+#[cfg(unix)]
+fn same_inode(file: &File, at_path: io::Result<fs::Metadata>) -> io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
     let opened = file.metadata()?;
-    match fs::metadata(path) {
+    match at_path {
         Ok(at_path) => Ok(at_path.dev() == opened.dev() && at_path.ino() == opened.ino()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
@@ -269,6 +315,11 @@ fn still_names(file: &File, path: &Path) -> io::Result<bool> {
 
 #[cfg(not(unix))]
 fn still_names(file: &File, path: &Path) -> io::Result<bool> {
+    is_file_at(file, path)
+}
+
+#[cfg(not(unix))]
+fn is_file_at(file: &File, path: &Path) -> io::Result<bool> {
     let opened = same_file::Handle::from_file(file.try_clone()?)?;
     match same_file::Handle::from_path(path) {
         Ok(at_path) => Ok(at_path == opened),
@@ -342,7 +393,7 @@ mod tests {
         let opened_too_early = OpenOptions::new().write(true).open(&part).unwrap();
         fs::rename(&part, &target).unwrap();
 
-        assert!(claim(opened_too_early, &part).unwrap().is_none());
+        assert!(claim(opened_too_early, &part, &target).unwrap().is_none());
         assert_eq!(fs::read(&target).unwrap(), b"the finished track");
     }
 
@@ -353,7 +404,11 @@ mod tests {
         fs::write(&part, b"stale").unwrap();
         let file = OpenOptions::new().write(true).open(&part).unwrap();
 
-        assert!(claim(file, &part).unwrap().is_some());
+        assert!(
+            claim(file, &part, &dir.path().join("track.flac"))
+                .unwrap()
+                .is_some()
+        );
         assert_eq!(fs::read(&part).unwrap(), b"");
     }
 
@@ -490,5 +545,73 @@ mod tests {
         ] {
             assert!(refuse_part_name(Path::new(name)).is_ok(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_part_file_that_is_a_hard_link_to_the_saved_track_leaves_the_track_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("track.flac");
+        fs::write(&target, b"the saved track").unwrap();
+        fs::hard_link(&target, part_path(&target)).unwrap();
+        let mut sink = FileSink::new(&target);
+        let error = sink.write(b"new bytes").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        drop(sink);
+        assert_eq!(fs::read(&target).unwrap(), b"the saved track");
+        assert!(
+            part_path(&target).exists(),
+            "the link is not ours to remove"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_part_file_that_is_a_symlink_leaves_what_it_points_to_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("track.flac");
+        let other = dir.path().join("other.flac");
+        fs::write(&target, b"the saved track").unwrap();
+        fs::write(&other, b"another track").unwrap();
+        for points_to in [&target, &other] {
+            let part = part_path(&target);
+            let _ = fs::remove_file(&part);
+            std::os::unix::fs::symlink(points_to, &part).unwrap();
+            let mut sink = FileSink::new(&target);
+            let error = sink.write(b"new bytes").unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+            drop(sink);
+            assert!(
+                fs::symlink_metadata(&part)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+        }
+        assert_eq!(fs::read(&target).unwrap(), b"the saved track");
+        assert_eq!(fs::read(&other).unwrap(), b"another track");
+    }
+
+    #[test]
+    fn a_sink_whose_write_failed_refuses_to_commit_until_it_discards() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("track.flac");
+        let mut sink = FileSink::new(&target);
+        sink.write(b"first half").unwrap();
+        sink.write_failed = true; // as if the next write had failed partway
+        let error = sink.commit().unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+        assert!(!target.exists());
+        assert!(
+            !part_path(&target).exists(),
+            "dropping the sink still removes it"
+        );
+
+        let mut sink = FileSink::new(&target);
+        sink.write(b"bad").unwrap();
+        sink.write_failed = true;
+        sink.discard().unwrap();
+        sink.write(b"whole track").unwrap();
+        sink.commit().unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"whole track");
     }
 }
