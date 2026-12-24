@@ -2,7 +2,7 @@
 # The Phase 0 probe is a standalone throwaway tool, so it stays outside the workspace.
 [workspace]
 resolver = "3"
-members = ["crates/plugin-api", "crates/qobuz"]
+members = ["crates/engine", "crates/plugin-api", "crates/qobuz"]
 exclude = ["probes/qobuz-probe"]
 
 [workspace.package]

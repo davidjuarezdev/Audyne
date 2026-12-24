@@ -14,6 +14,12 @@ number. Write it for a reader who wants to know what changed, not how.
 - Qobuz download routes: the plain file (`getFileUrl`, signed with the web player's region
   secrets) first, the encrypted qbz-1 stream second, each reporting the quality Qobuz really
   serves. Tested against the recorded responses. (#14)
+- The download runner (`crates/engine`): it tries each route in order, fetches the file or
+  its segments, feeds them through the decryptor and writes the result, falling back to the
+  next route only when another route could help. Sign-in, rights, rate limits and network
+  errors stop the download; bytes from a failed route are thrown away first. Its HTTP
+  client sends at most 2 requests at a time per service and keeps URLs out of error
+  messages. Tested offline, the client against a server on the test machine. (#16)
 - qbz-1 decryption: Qobuz's encrypted segments are turned back into the original FLAC. The
   decryptor refuses a skipped or repeated segment index, a segment with the wrong structure
   or a length other than the init segment promised, and a stream that ends before every
