@@ -39,10 +39,15 @@ fn format_id(ceiling: Quality) -> Result<u32, ServiceError> {
     }
 }
 
-/// The tier a response's `format_id` stands for. Qobuz may serve less than asked (R-14).
-fn served_quality(endpoint: &str, format_id: u32) -> Result<Quality, ServiceError> {
-    parse::quality_of_format(format_id)
-        .ok_or_else(|| ServiceError::Parse(format!("{endpoint}: unknown format_id {format_id}")))
+/// The tier a file was served at, from its `format_id`, bit depth and sample rate (a track
+/// with no 24/192 master comes back under format 27 at 24/96). Qobuz may serve less than
+/// asked (R-14).
+fn served_quality(
+    endpoint: &str,
+    format_id: u32,
+    quality: Option<Quality>,
+) -> Result<Quality, ServiceError> {
+    quality.ok_or_else(|| ServiceError::Parse(format!("{endpoint}: unknown format_id {format_id}")))
 }
 
 impl QobuzSession {
@@ -90,7 +95,7 @@ impl QobuzSession {
             return Ok(DownloadPlan {
                 track_id: track_id.to_string(),
                 route: LEGACY,
-                quality: served_quality(ENDPOINT, file.format_id)?,
+                quality: served_quality(ENDPOINT, file.format_id, file.quality())?,
                 format: AudioFormat {
                     codec,
                     container,
@@ -171,7 +176,7 @@ impl QobuzSession {
         Ok(DownloadPlan {
             track_id: track_id.to_string(),
             route: QBZ1,
-            quality: served_quality(ENDPOINT, file.format_id)?,
+            quality: served_quality(ENDPOINT, file.format_id, file.quality())?,
             format: AudioFormat {
                 codec: Codec::Flac,
                 container: Container::Flac,
@@ -191,7 +196,17 @@ impl QobuzSession {
         let secrets = match cached {
             Some(secrets) => secrets,
             None => {
-                let fetched = web_player::fetch_secrets(self.http.as_ref()).await?;
+                let fetched = web_player::fetch_secrets(self.http.as_ref())
+                    .await
+                    .map_err(|e| match e {
+                        // The web player's page and bundle are public, so a 403 or 404 there
+                        // says nothing about the account or the track. Only this route needs
+                        // them: let the host try qbz-1.
+                        ServiceError::Auth(m) | ServiceError::NotFound(m) => {
+                            ServiceError::RouteFailed(m)
+                        }
+                        other => other,
+                    })?;
                 *self.secrets.lock().expect("secrets lock") = Some(fetched.clone());
                 fetched
             }

@@ -264,6 +264,26 @@ async fn legacy_reports_the_quality_qobuz_actually_serves() {
 }
 
 #[tokio::test]
+async fn legacy_reports_24_96_served_under_format_27_as_hires96() {
+    // A track with no 24/192 master comes back under format 27 at 24/96.
+    let http = Arc::new(qobuz(|h| {
+        h.on(
+            &url("track/getFileUrl"),
+            200,
+            body("get-file-url-fmt27.json", |b| {
+                b["sampling_rate"] = json!(96)
+            }),
+        )
+    }));
+    let plan = session(&http)
+        .await
+        .plan(TRACK, Quality::HiRes192, LEGACY)
+        .await
+        .unwrap();
+    assert_eq!(plan.quality, Quality::HiRes96);
+}
+
+#[tokio::test]
 async fn legacy_remembers_the_secret_that_worked() {
     let http = Arc::new(qobuz(legacy_ok));
     let session = session(&http).await;
@@ -333,6 +353,46 @@ async fn a_bundle_without_secrets_tries_the_next_route() {
         .await
         .unwrap_err();
     assert!(error.try_next_route(), "{error:?}");
+}
+
+/// A session whose plugin was given the app id, so connecting never reads the web player.
+async fn session_with_app_id(http: &Arc<FakeHttp>) -> Box<dyn ServiceSession> {
+    let credentials = Credentials {
+        token: Secret::new("made-up-token"),
+        user_id: Some("42".into()),
+        expires_at_unix: None,
+    };
+    QobuzPlugin::with_app_id("123456789")
+        .connect(http.clone(), credentials)
+        .await
+        .expect("connect succeeds")
+}
+
+#[tokio::test]
+async fn a_missing_web_player_tries_the_next_route() {
+    // The login page and bundle are public: a 403 or 404 there says nothing about the
+    // account or the track, and qbz-1 needs neither.
+    for (status, page_or_bundle) in [(404, LOGIN_PAGE), (403, LOGIN_PAGE), (404, BUNDLE)] {
+        let http = Arc::new(
+            FakeHttp::new()
+                .on(page_or_bundle, status, "")
+                .on(LOGIN_PAGE, 200, LOGIN_HTML)
+                .on(
+                    &url("user/login"),
+                    200,
+                    r#"{"user_auth_token":"t","user":{"id":42}}"#,
+                ),
+        );
+        let error = session_with_app_id(&http)
+            .await
+            .plan(TRACK, Quality::HiRes192, LEGACY)
+            .await
+            .unwrap_err();
+        assert!(
+            error.try_next_route(),
+            "HTTP {status} from {page_or_bundle}: {error:?}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -417,6 +477,23 @@ async fn qbz1_plans_encrypted_segments_with_a_decryptor() {
     assert!(decryptor.is_some());
     assert!(segments[0].url.contains("seg=0&"));
     assert!(segments[1].url.contains("seg=1&"));
+}
+
+#[tokio::test]
+async fn qbz1_reports_24_96_served_under_format_27_as_hires96() {
+    let http = Arc::new(qobuz(|h| {
+        h.on(&url("session/start"), 200, session_start(LATER)).on(
+            &url("file/url"),
+            200,
+            body("file-url-fmt27.json", |b| {
+                b["key"] = json!(q::wrapped_key(&CONTENT_KEY, &SESSION_KEY));
+                b["url_template"] = json!(SEGMENTS);
+                b["sampling_rate"] = json!(96000);
+            }),
+        )
+    }));
+    let plan = qbz1_plan(&http).await.unwrap();
+    assert_eq!(plan.quality, Quality::HiRes96);
 }
 
 #[tokio::test]
