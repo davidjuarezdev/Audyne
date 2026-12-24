@@ -24,11 +24,12 @@ pub fn part_path(target: &Path) -> PathBuf {
 /// write with [`io::ErrorKind::ResourceBusy`] instead of mixing its bytes in. That guard needs
 /// a file system that can lock files; on one that can't (some network shares), the sink
 /// writes without it, and two sinks for the same target can overwrite each other.
-///
-/// A target whose name ends in `.part` is refused, so one sink's final name can never be
-/// another sink's part file.
 /// [`discard`](Sink::discard) removes it, and so does dropping the sink without committing,
 /// which covers a download that stops partway for any reason.
+///
+/// A target whose name ends in `.part` is refused, so one sink's final name can never be
+/// another sink's part file. Trailing dots and spaces don't count, since Windows drops
+/// them: `track.flac.part.` would open `track.flac.part` there.
 pub struct FileSink {
     target: PathBuf,
     part: PathBuf,
@@ -229,11 +230,18 @@ fn claim(file: File, part: &Path) -> io::Result<Option<File>> {
 }
 
 /// A final name ending in `.part` could be another sink's part file, so it is refused.
+/// Trailing dots and spaces are ignored first: Windows drops them from a name, so
+/// `track.flac.part.` and `track.flac.part ` both open `track.flac.part` there.
 fn refuse_part_name(target: &Path) -> io::Result<()> {
-    if target
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("part"))
-    {
+    let name = target.file_name().map(|n| n.to_string_lossy());
+    let reserved = name.is_some_and(|name| {
+        let name = name.trim_end_matches(['.', ' ']);
+        name.len() > ".part".len()
+            && name
+                .get(name.len() - ".part".len()..)
+                .is_some_and(|end| end.eq_ignore_ascii_case(".part"))
+    });
+    if reserved {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!(
@@ -436,12 +444,51 @@ mod tests {
         // Otherwise a sink for `track.flac.part` could replace the part file of a sink for
         // `track.flac` and have its bytes published under the other name.
         let dir = tempfile::tempdir().unwrap();
-        for name in ["track.flac.part", "track.flac.PART"] {
+        for name in [
+            "track.flac.part",
+            "track.flac.PART",
+            "track.flac.part.",
+            "track.flac.part ",
+            "track.flac.part. .",
+        ] {
             let target = dir.path().join(name);
             let mut sink = FileSink::new(&target);
             let error = sink.write(b"bytes").unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name}");
             assert!(!part_path(&target).exists());
+        }
+    }
+
+    #[test]
+    fn a_name_windows_would_read_as_a_part_file_leaves_that_part_file_alone() {
+        // On Windows `track.flac.part.` and `track.flac.part ` open `track.flac.part`, the
+        // part file of the sink for `track.flac`. Refusing them keeps that file whole.
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("track.flac");
+        let mut sink = FileSink::new(&target);
+        sink.write(b"first half ").unwrap();
+        for name in ["track.flac.part.", "track.flac.part "] {
+            let mut other = FileSink::new(dir.path().join(name));
+            let error = other.write(b"other bytes").unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name:?}");
+            drop(other);
+        }
+        sink.write(b"second half").unwrap();
+        sink.commit().unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"first half second half");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn names_that_only_look_like_part_files_are_allowed() {
+        for name in [
+            "track.part.flac",
+            "part",
+            ".part",
+            "track.flac.parts",
+            "partial.flac",
+        ] {
+            assert!(refuse_part_name(Path::new(name)).is_ok(), "{name}");
         }
     }
 }

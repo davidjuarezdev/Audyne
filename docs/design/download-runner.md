@@ -127,7 +127,8 @@ succeed. The part file is locked while a sink writes it, so a second download of
 track at the same time fails instead of mixing its bytes in. That needs a file system that
 can lock files: on one that can't (some network shares), the sink writes without the lock and
 gives no such protection. A target whose name ends in `.part` is refused, so one download's
-final name can't be another's part file. On Unix, `commit` also tries to sync the folder, so
+final name can't be another's part file. Trailing dots and spaces are ignored for that check,
+because Windows drops them (`track.flac.part.` opens `track.flac.part`). On Unix, `commit` also tries to sync the folder, so
 the new name survives a power cut; that step is best effort, and a commit still succeeds if
 it fails (the failure is logged). Power loss mid-download can still leave a
 `.part` file behind; the next download of the same track that writes bytes overwrites it.
