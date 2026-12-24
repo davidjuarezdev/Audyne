@@ -174,10 +174,19 @@ pub fn album(body: &[u8]) -> Result<AlbumInfo, ServiceError> {
     Ok(album)
 }
 
-/// `album/get`'s `tracks.total`: how many tracks the album has across all pages, when given.
+/// How many tracks an `album/get` album has across all its pages: `tracks.total`, or the
+/// album's `tracks_count` when the page leaves the total out. `None` when neither is given.
+///
+/// A `tracks.total` that is there but unusable is an error, not "one page": guessing would
+/// let a partial album pass for a whole one.
 pub fn album_track_total(body: &[u8]) -> Result<Option<u32>, ServiceError> {
     let doc = json::parse("album/get", body)?;
-    Ok(doc.root().get("tracks").get("total").u32())
+    let root = doc.root();
+    let total = root.get("tracks").get("total");
+    if !total.is_null() {
+        return total.require_u32().map(Some);
+    }
+    Ok(root.get("tracks_count").u32())
 }
 
 /// Reads a track object. `album` is the album it belongs to (the nested `album` field of

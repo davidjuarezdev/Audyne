@@ -18,7 +18,7 @@ use crate::session::QobuzSession;
 use crate::urls;
 use crate::web_player;
 use audyne_plugin_api::{
-    Capabilities, Credentials, HttpClient, LoginInput, LoginMethod, MediaRef, Quality,
+    Capabilities, Credentials, HttpClient, LoginInput, LoginMethod, MediaRef, Quality, Secret,
     ServiceError, ServiceInfo, ServicePlugin, ServiceSession, async_trait,
 };
 use std::sync::{Arc, Mutex};
@@ -67,7 +67,9 @@ impl QobuzPlugin {
             ("user_id", user_id.as_str()),
             ("user_auth_token", credentials.token.expose()),
         ];
-        let request = api::get("user/login", &params, &app_id, None);
+        // The token goes in the query and, as the probe sent it, in its header too: a browser
+        // token can be a JWT, which Qobuz reads from `Authorization: Bearer`.
+        let request = api::get("user/login", &params, &app_id, Some(&credentials.token));
         let response = http.send(request).await?;
         let checked = parse::sign_in("user/login", api::check("user/login", &response)?)?;
         Ok(Box::new(QobuzSession {
@@ -88,6 +90,17 @@ impl QobuzPlugin {
         *self.app_id.lock().expect("app id lock") = Some(id.clone());
         Ok(id)
     }
+}
+
+/// A sign-in input that passed the checks that need no network.
+enum SignInStep<'a> {
+    Callback {
+        code: &'a str,
+    },
+    Password {
+        username: &'a str,
+        password: &'a Secret,
+    },
 }
 
 #[async_trait]
@@ -125,8 +138,9 @@ impl ServicePlugin for QobuzPlugin {
         http: Arc<dyn HttpClient>,
         input: LoginInput,
     ) -> Result<Credentials, ServiceError> {
-        let app_id = self.app_id(http.as_ref()).await?;
-        let (endpoint, request) = match &input {
+        // Turn away what cannot sign in before any network call: reading the app id may
+        // need one, and its failure would hide the real reason.
+        let step = match &input {
             LoginInput::BrowserRedirect { query, .. } => {
                 let code = query
                     .iter()
@@ -138,25 +152,34 @@ impl ServicePlugin for QobuzPlugin {
                             "the browser sign-in came back without a code; try again".into(),
                         )
                     })?;
+                SignInStep::Callback { code }
+            }
+            LoginInput::Password { username, password } => {
+                SignInStep::Password { username, password }
+            }
+            LoginInput::Token(_) => {
+                return Err(ServiceError::Unsupported(
+                    "token sign-in (use the browser or email and password)".into(),
+                ));
+            }
+        };
+        let app_id = self.app_id(http.as_ref()).await?;
+        let (endpoint, request) = match step {
+            SignInStep::Callback { code } => {
                 let params = [("code", code), ("private_key", OAUTH_PRIVATE_KEY)];
                 (
                     "oauth/callback",
                     api::get("oauth/callback", &params, &app_id, None),
                 )
             }
-            LoginInput::Password { username, password } => {
+            SignInStep::Password { username, password } => {
                 let hash = format!("{:x}", md5::compute(password.expose().as_bytes()));
                 let params = [
-                    ("email", username.as_str()),
+                    ("email", username),
                     ("password", hash.as_str()),
                     ("app_id", app_id.as_str()),
                 ];
                 ("user/login", api::get("user/login", &params, &app_id, None))
-            }
-            LoginInput::Token(_) => {
-                return Err(ServiceError::Unsupported(
-                    "token sign-in (use the browser or email and password)".into(),
-                ));
             }
         };
         let response = http.send(request).await?;

@@ -186,6 +186,22 @@ async fn a_redirect_without_a_code_asks_to_sign_in_again() {
     );
 }
 
+#[tokio::test]
+async fn a_redirect_without_a_code_fails_before_any_call() {
+    // No web player: the missing code must still be the error reported.
+    let http = Arc::new(FakeHttp::new());
+    let redirect = LoginInput::BrowserRedirect {
+        redirect_uri: "http://localhost:5555".into(),
+        query: vec![("error".into(), "access_denied".into())],
+    };
+    let err = QobuzPlugin::new()
+        .login(http.clone(), redirect)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ServiceError::Auth(_)), "{err:?}");
+    assert!(http.requests().is_empty(), "no call is made");
+}
+
 // ------------------------------------------------------------- email and password
 
 #[tokio::test]
@@ -232,6 +248,17 @@ async fn token_sign_in_is_not_offered() {
     assert!(matches!(err, ServiceError::Unsupported(_)));
 }
 
+#[tokio::test]
+async fn token_sign_in_is_turned_away_before_any_call() {
+    let http = Arc::new(FakeHttp::new());
+    let err = QobuzPlugin::new()
+        .login(http.clone(), LoginInput::Token(Secret::new("t")))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ServiceError::Unsupported(_)), "{err:?}");
+    assert!(http.requests().is_empty(), "no call is made");
+}
+
 // ------------------------------------------------------------- connect
 
 #[tokio::test]
@@ -248,6 +275,23 @@ async fn connect_checks_the_token_and_reads_the_plan() {
         session.routes().is_empty(),
         "download routes arrive with AUD-11"
     );
+}
+
+#[tokio::test]
+async fn connect_sends_a_browser_jwt_as_a_bearer_token() {
+    let http = Arc::new(web_player().on(USER_LOGIN, 200, user_login_ok(true)));
+    QobuzPlugin::new()
+        .connect(http.clone(), credentials("made.up.jwt", Some("42")))
+        .await
+        .unwrap();
+    let call = http
+        .requests()
+        .into_iter()
+        .rfind(|r| r.url.starts_with(USER_LOGIN))
+        .unwrap();
+    assert_eq!(header(&call, "Authorization"), Some("Bearer made.up.jwt"));
+    let query = http.last_query(USER_LOGIN);
+    assert!(query.contains(&("user_auth_token".into(), "made.up.jwt".into())));
 }
 
 #[tokio::test]
@@ -353,6 +397,13 @@ fn album_page(first: u32, count: u32, total: Option<u32>) -> Vec<u8> {
     serde_json::to_vec(&body).unwrap()
 }
 
+/// `page` with the album-level `tracks_count` set to `count` (`None` for null).
+fn with_tracks_count(page: Vec<u8>, count: Option<u32>) -> Vec<u8> {
+    let mut body: serde_json::Value = serde_json::from_slice(&page).unwrap();
+    body["tracks_count"] = serde_json::json!(count);
+    serde_json::to_vec(&body).unwrap()
+}
+
 fn offset_is(offset: &'static str) -> impl Fn(&audyne_plugin_api::HttpRequest) -> bool {
     move |request| {
         common::fake_http::query_of(&request.url)
@@ -409,12 +460,48 @@ async fn an_album_whose_pages_run_out_early_is_an_error_not_a_short_album() {
 }
 
 #[tokio::test]
-async fn an_album_without_a_total_is_one_page() {
-    let pages = |h: FakeHttp| h.on(ALBUM_GET, 200, album_page(1, 3, None));
+async fn an_album_without_a_total_follows_its_track_count() {
+    let pages = |h: FakeHttp| {
+        h.on_if(
+            ALBUM_GET,
+            offset_is("0"),
+            200,
+            with_tracks_count(album_page(1, 3, None), Some(5)),
+        )
+        .on_if(
+            ALBUM_GET,
+            offset_is("3"),
+            200,
+            with_tracks_count(album_page(4, 2, None), Some(5)),
+        )
+    };
     let (result, http) = resolve_album(pages).await;
+    let Resolved::Album(album) = result.unwrap() else {
+        panic!("expected an album");
+    };
+    assert_eq!(album.tracks.len(), 5);
+    assert_eq!(http.count(ALBUM_GET), 2);
+}
+
+#[tokio::test]
+async fn an_album_without_a_total_or_track_count_is_one_page() {
+    let page = with_tracks_count(album_page(1, 3, None), None);
+    let (result, http) = resolve_album(|h: FakeHttp| h.on(ALBUM_GET, 200, page)).await;
     let Resolved::Album(album) = result.unwrap() else {
         panic!("expected an album");
     };
     assert_eq!(album.tracks.len(), 3);
     assert_eq!(http.count(ALBUM_GET), 1);
+}
+
+#[tokio::test]
+async fn an_unusable_total_is_a_parse_error_not_one_page() {
+    let mut body: serde_json::Value = serde_json::from_slice(&album_page(1, 3, None)).unwrap();
+    body["tracks"]["total"] = serde_json::json!(4_294_967_296u64);
+    let page = serde_json::to_vec(&body).unwrap();
+    let (result, _) = resolve_album(|h: FakeHttp| h.on(ALBUM_GET, 200, page)).await;
+    let Err(ServiceError::Parse(message)) = result else {
+        panic!("expected a parse error, got {result:?}");
+    };
+    assert!(message.contains("tracks.total"), "{message}");
 }
