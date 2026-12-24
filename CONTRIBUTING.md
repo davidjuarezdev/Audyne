@@ -136,7 +136,7 @@ fail or never start without anything turning red, so check each one by name:
 | CI | The `Lint (...)`, `Test (...)` and `Audit (...)` checks | Push a fix, or open the check's **Details** and click **Re-run jobs** |
 | CodeQL | The `CodeQL` and `Analyze (...)` checks | Open the `Analyze` check's **Details** and click **Re-run jobs** |
 | Claude's review | A **Code review** comment from `claude[bot]`, or its reply when asked with `@claude` (the `claude-review` check alone is not enough, see below) | Comment `@claude Please review this PR at its newest commit` |
-| Greptile | The `Greptile Review` check ("N files reviewed"), and a summary it adds to the end of the PR description, naming the last commit it reviewed | Comment `@greptileai` |
+| Greptile | The section it writes at the end of the PR description: a confidence score, a summary and the last commit it reviewed. Read it, not just the `Greptile Review` check, which stays green when Greptile declines | Comment `@greptileai` |
 | Codex | A **Codex Review Summary** comment, or a **Codex Review** with suggestions, naming the commit it reviewed | Comment `@codex review` |
 | CodeRabbit | The `CodeRabbit` check and its summary comment | Comment `@coderabbitai review` |
 
@@ -158,8 +158,9 @@ Give each reviewer one of four statuses, with the commit it covered:
   commits were reviewed too.
 - **Failed:** it started but stopped with an error, such as a red check or Codex's
   "unknown error".
-- **Declined:** it ran but chose not to review, such as CodeRabbit's "Review skipped" or
-  a refusal to look at some of the code.
+- **Declined:** it ran but chose not to review, such as CodeRabbit's "Review skipped", or
+  Greptile's "Confidence Score: 0/5" and "Merge safety was not assessed" in the PR
+  description, even though its check is green.
 - **Never started:** no check, comment or review from it on this PR.
 
 No comments does not mean reviewed. A reviewer with nothing to say still leaves a sign
