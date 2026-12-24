@@ -44,7 +44,16 @@ impl FileSink {
     ///
     /// Committing a sink nothing was written to is an error: an empty file is never a
     /// track, and no file is created.
-    pub fn commit(mut self) -> io::Result<PathBuf> {
+    pub fn commit(self) -> io::Result<PathBuf> {
+        let target = self.target.clone();
+        self.commit_to(target)
+    }
+
+    /// Like [`commit`](Self::commit), but under another name in place of the one the sink
+    /// was made with. A caller uses this when the name depends on what was served, such
+    /// as the file extension of the format the route delivered.
+    pub fn commit_to(mut self, target: impl Into<PathBuf>) -> io::Result<PathBuf> {
+        let target = target.into();
         let Some(file) = self.file.take() else {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
@@ -56,8 +65,8 @@ impl FileSink {
         let file = file.into_inner().map_err(io::IntoInnerError::into_error)?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&self.part, &self.target)?;
-        Ok(self.target.clone())
+        fs::rename(&self.part, &target)?;
+        Ok(target)
     }
 
     fn remove_part(&mut self) -> io::Result<()> {
