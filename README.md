@@ -50,14 +50,16 @@ run it.
 
 ## Using the command line
 
-Download one track from its Qobuz link, as FLAC in the best quality your account allows:
+Download one track from its Qobuz link, in the best quality your account allows (FLAC on a
+lossless plan):
 
 ```powershell
 cargo run --release -p audyne-cli -- download https://open.qobuz.com/track/123456789
 ```
 
 - `--out <folder>` saves somewhere other than the current folder (created if missing). The
-  file is named `Artist - Title (Version).flac`.
+  file is named `Artist - Title (Version)` with the extension of the format Qobuz served,
+  such as `.flac`.
 - Sign-in opens qobuz.com in your browser by default. `--login password` uses email and
   password instead: `--email` or `QOBUZ_EMAIL` for the email, `QOBUZ_PASSWORD` for the
   password, or you are asked for whatever is missing.

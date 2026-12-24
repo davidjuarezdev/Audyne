@@ -22,7 +22,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Download one track from its Qobuz link, as FLAC in the best quality your account allows.
+    /// Download one track from its Qobuz link, in the best quality your account allows.
     Download {
         /// The track's link, for example https://open.qobuz.com/track/123456789
         url: String,
@@ -65,7 +65,12 @@ async fn main() -> ExitCode {
         }
     };
     let sign_in: Box<dyn SignIn> = match login {
-        Login::Browser => Box::new(BrowserSignIn::default()),
+        Login::Browser => {
+            if email.is_some() {
+                eprintln!("note: --email is only used with --login password; ignoring it.");
+            }
+            Box::new(BrowserSignIn::default())
+        }
         Login::Password => Box::new(PasswordSignIn::new(email, None)),
     };
     let http: Arc<dyn HttpClient> = client.clone();

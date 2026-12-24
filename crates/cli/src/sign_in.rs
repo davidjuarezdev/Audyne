@@ -144,9 +144,9 @@ fn listener_error(error: &io::Error) -> ServiceError {
 /// hold the listener while the real redirect waits behind it.
 const PER_CONNECTION: Duration = Duration::from_secs(10);
 
-/// Accept connections until one asks for a path with a query string (the redirect), and
-/// return that query, decoded. Anything else, such as the browser asking for a favicon, is
-/// answered and the wait goes on.
+/// Accept connections until one asks for `/` with a query string (the redirect), and return
+/// that query, decoded. Anything else, such as the browser asking for a favicon, is answered
+/// and the wait goes on.
 pub(crate) async fn wait_for_redirect(
     listener: &TcpListener,
     deadline: Instant,
@@ -173,14 +173,18 @@ pub(crate) async fn wait_for_redirect(
             }
             continue;
         }
+        // The redirect URI is the bare `http://localhost:<port>`, so the redirect asks for `/`.
+        // Other paths, such as `/favicon.ico?v=1`, are not it, query or not.
         let query = line
             .split_whitespace()
             .nth(1)
             .and_then(|target| target.split_once('?'))
+            .filter(|(path, _)| *path == "/")
             .map(|(_, query)| decode_query(query.split('#').next().unwrap_or_default()))
             .filter(|query| !query.is_empty());
+        // The code is traded for a sign-in only after this reply, so it can't promise success.
         let message = if query.is_some() {
-            "Signed in. You can close this tab and go back to the terminal."
+            "Sign-in received. You can close this tab; the terminal shows whether it worked."
         } else {
             "Waiting for the Qobuz sign-in..."
         };
@@ -267,7 +271,8 @@ mod tests {
         )
         .await;
 
-        assert!(reply.contains("Signed in"), "{reply}");
+        assert!(reply.contains("Sign-in received"), "{reply}");
+        assert!(!reply.contains("Signed in"), "{reply}");
         assert_eq!(
             wait.await.unwrap().unwrap(),
             [
@@ -290,6 +295,8 @@ mod tests {
         });
 
         let favicon = send(port, "GET /favicon.ico HTTP/1.1\r\n\r\n").await;
+        assert!(favicon.contains("Waiting"), "{favicon}");
+        let favicon = send(port, "GET /favicon.ico?v=1 HTTP/1.1\r\n\r\n").await;
         assert!(favicon.contains("Waiting"), "{favicon}");
         send(port, "GET /?code_autorisation=xyz HTTP/1.1\r\n\r\n").await;
 

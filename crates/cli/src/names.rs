@@ -28,11 +28,19 @@ pub fn file_stem(track: &TrackInfo) -> String {
     let mut stem = format!("{artist} - {title}");
     if let Some(version) = track.version.as_deref().map(str::trim)
         && !version.is_empty()
-        && !title.contains(version)
+        && !names_version(title, version)
     {
         stem.push_str(&format!(" ({version})"));
     }
     safe(&stem)
+}
+
+/// Whether the title already ends in the version, as `(Live)` or `[Live]` (any case). A
+/// title that only contains the word, such as `Live Forever` for version `Live`, doesn't.
+fn names_version(title: &str, version: &str) -> bool {
+    let title = title.to_lowercase();
+    let version = version.to_lowercase();
+    title.ends_with(&format!("({version})")) || title.ends_with(&format!("[{version}]"))
 }
 
 /// Replaces what a file name cannot hold on Windows (the strictest of the three) and trims
@@ -110,7 +118,21 @@ mod tests {
             file_stem(&track("Queen", "Bohemian Rhapsody (Live)", Some("Live"))),
             "Queen - Bohemian Rhapsody (Live)"
         );
+        assert_eq!(
+            file_stem(&track("Oasis", "Champagne Supernova [live]", Some("Live"))),
+            "Oasis - Champagne Supernova [live]"
+        );
         assert_eq!(file_stem(&track("A", "B", Some("  "))), "A - B");
+    }
+
+    #[test]
+    fn a_title_that_only_contains_the_version_word_still_gets_it() {
+        // Otherwise the live track and the studio one would get the same name, and saving
+        // the second would replace the first.
+        assert_eq!(
+            file_stem(&track("Oasis", "Live Forever", Some("Live"))),
+            "Oasis - Live Forever (Live)"
+        );
     }
 
     #[test]
