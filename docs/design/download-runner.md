@@ -134,10 +134,10 @@ final name can't be another's part file. Trailing dots and spaces are ignored fo
 check, because Windows drops them (`track.flac.part.` opens `track.flac.part`). A part
 entry that isn't a plain file (a symlink, a folder, a FIFO), or that is a hard link to the
 track already saved, is refused before anything is emptied. A hard link to some other file
-is not detected; nothing in Audyne makes hard links. A target with no file name, or ending
-in a separator, is refused too. On Unix, `commit` also tries to sync the folder, so the
-new name survives a power cut; that step is best effort, and a commit still succeeds if it
-fails (the failure is logged). Power loss mid-download can still leave a `.part` file
+is not detected; nothing in Audyne makes hard links. A target that doesn't end in a file
+name (an empty path, or one ending in a separator, `.` or `..`) is refused too. On Unix,
+`commit` also tries to sync the folder, so the new name survives a power cut; that step is
+best effort, and a commit still succeeds if it fails (the failure is logged). Power loss mid-download can still leave a `.part` file
 behind; the next download of the same track that writes bytes overwrites it.
 
 **When the sink itself fails**, the download stops: no other route is tried, because a full
