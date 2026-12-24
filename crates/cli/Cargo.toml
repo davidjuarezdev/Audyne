@@ -1,0 +1,35 @@
+[package]
+name = "audyne-cli"
+version = "0.1.0"
+description = "Audyne's command line: download a track from its link."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "audyne"
+path = "src/main.rs"
+
+[dependencies]
+audyne-engine = { path = "../engine" }
+audyne-plugin-api = { path = "../plugin-api" }
+audyne-qobuz = { path = "../qobuz" }
+clap = { version = "4", features = ["derive"] }
+# Opens the Qobuz sign-in page in the default browser, as the Phase 0 probe did.
+open = "5"
+# Reads the password without echoing it, for email and password sign-in.
+rpassword = "7"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+
+[dev-dependencies]
+# Decodes the saved file in the end-to-end tests, to check it plays start to finish.
+claxon = "0.4"
+md5 = "0.8"
+serde_json = "1"
+tempfile = "3"
+# The qbz-1 stream builder shared with the Qobuz plugin's tests encrypts with these.
+aes = "0.9"
+base64 = "0.23"
+cbc = "0.2"
+ctr = "0.10"

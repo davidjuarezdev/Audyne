@@ -70,7 +70,17 @@ impl FileSink {
     /// Committing a sink nothing was written to is an error: an empty file is never a
     /// track, and no file is created. So is committing after a failed write, which may have
     /// left only part of its bytes in the file.
-    pub fn commit(mut self) -> io::Result<PathBuf> {
+    pub fn commit(self) -> io::Result<PathBuf> {
+        let target = self.target.clone();
+        self.commit_to(target)
+    }
+
+    /// Like [`commit`](Self::commit), but under another name in place of the one the sink
+    /// was made with. A caller uses this when the name depends on what was served, such
+    /// as the file extension of the format the route delivered.
+    pub fn commit_to(mut self, target: impl Into<PathBuf>) -> io::Result<PathBuf> {
+        let target = target.into();
+        refuse_bad_target(&target)?;
         if self.write_failed {
             return Err(io::Error::other(
                 "an earlier write failed, so the download may be incomplete",
@@ -104,15 +114,15 @@ impl FileSink {
         // delete sharing on Windows.
         if let Err(error) = file
             .sync_all()
-            .and_then(|()| fs::rename(&self.part, &self.target))
+            .and_then(|()| fs::rename(&self.part, &target))
         {
             self.file = Some(BufWriter::new(file));
             return Err(error);
         }
         self.part_on_disk = false;
         drop(file);
-        sync_folder_of(&self.target);
-        Ok(self.target.clone())
+        sync_folder_of(&target);
+        Ok(target)
     }
 
     fn remove_part(&mut self) -> io::Result<()> {
@@ -488,6 +498,23 @@ mod tests {
             io::ErrorKind::UnexpectedEof
         );
         assert!(!target.exists());
+    }
+
+    #[test]
+    fn committing_under_a_part_file_name_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("track.flac");
+        let other = dir.path().join("other.flac.part");
+        let mut sink = FileSink::new(&target);
+        sink.write(b"bytes").unwrap();
+
+        let error = sink.commit_to(&other).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(!other.exists());
+        assert!(
+            !part_path(&target).exists(),
+            "dropping the sink removed its part file"
+        );
     }
 
     #[test]

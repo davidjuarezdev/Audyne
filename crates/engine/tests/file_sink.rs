@@ -115,6 +115,19 @@ fn a_new_download_replaces_the_old_file_only_when_complete() {
 }
 
 #[test]
+fn commit_to_saves_under_another_name() {
+    // The CLI names the file before it knows which format the route will serve.
+    let dir = folder();
+    let mut sink = FileSink::new(dir.path().join("track.flac"));
+    sink.write(b"ID3-mp3").unwrap();
+
+    let saved = sink.commit_to(dir.path().join("track.mp3")).unwrap();
+
+    assert_eq!(saved, dir.path().join("track.mp3"));
+    assert_eq!(names_in(dir.path()), ["track.mp3"]);
+}
+
+#[test]
 fn a_commit_that_fails_leaves_no_part_file() {
     // A folder already holds the final name, so the rename fails.
     let dir = folder();
