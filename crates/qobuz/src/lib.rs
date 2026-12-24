@@ -12,7 +12,8 @@
 //! - [`QobuzPlugin`]: link parsing and sign-in, browser first, email and password as the
 //!   fallback (AUD-31). Its session looks up tracks and albums; download routes come next.
 //! - [`qbz1`]: the qbz-1 decryptor, which turns the encrypted segments back into one plain
-//!   FLAC file and fails on a missing or damaged segment (AUD-12).
+//!   FLAC file and fails when a segment is skipped, repeated or missing, or its structure
+//!   or length is wrong (AUD-12).
 //! - [`parse`]: lenient parsers for the Qobuz API responses the routes need (AUD-14).
 //! - Test fixtures: real API responses recorded by the Phase 0 probe and redacted, plus two
 //!   hand-written ones, in `tests/fixtures`. Every Qobuz story tests against them offline.

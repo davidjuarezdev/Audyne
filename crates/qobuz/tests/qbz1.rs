@@ -275,6 +275,23 @@ fn malformed_infos_are_refused() {
 }
 
 #[test]
+fn infos_and_keys_with_extra_fields_are_refused() {
+    let key = q::wrapped_key(&CONTENT_KEY, &SESSION_KEY);
+    let long_infos = format!("{INFOS}.ZXh0cmE"); // ... . extra
+    let message = decrypt_message(Qbz1Decryptor::new(
+        &Secret::new(long_infos),
+        &Secret::new(key.clone()),
+    ));
+    assert!(message.contains("more than two fields"), "{message}");
+    let long_key = format!("{key}.ZXh0cmE");
+    let message = decrypt_message(Qbz1Decryptor::new(
+        &Secret::new(INFOS),
+        &Secret::new(long_key),
+    ));
+    assert!(message.contains("more than three fields"), "{message}");
+}
+
+#[test]
 fn keys_never_show_in_errors_or_debug_output() {
     let key = q::wrapped_key(&CONTENT_KEY, &SESSION_KEY);
     let parts: Vec<&str> = key.split('.').skip(1).collect();
