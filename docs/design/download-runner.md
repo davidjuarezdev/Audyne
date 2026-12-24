@@ -65,17 +65,19 @@ For each route in `session.routes()`, in order:
 1. Ask for a plan. If `plan()` fails, try the next route when `try_next_route()` is true;
    otherwise stop and return that error.
 2. Fetch and decrypt. A failure here follows the same rule.
-3. Call `decryptor.finish()`. On success, write the bytes it returns to the sink before
-   returning: a decryptor that buffers (the contract's `finish` returns `Vec<u8>` for this)
-   would otherwise leave the file short. Its error (a missing segment) follows the same rule.
+3. If the plan has a decryptor, call its `finish()`. On success, write the bytes it returns
+   to the sink before returning: a decryptor that buffers (the contract's `finish` returns
+   `Vec<u8>` for this) would otherwise leave the file short. Its error (a missing segment)
+   follows the same rule.
 
 What a media fetch failure means, since the plugin isn't there to judge it:
 
 | During the media fetch | Becomes | Effect |
 |---|---|---|
-| HTTP 2xx | (bytes) | continue |
+| HTTP 200 | (bytes) | continue |
 | HTTP 429 | `RateLimited { retry_after }` | stop |
-| Any other HTTP status (403 expired link, 404, 410, 5xx) | `RouteFailed("segment 3: HTTP 403")` | next route |
+| Any other HTTP status (403 expired link, 404, 410, 5xx, or a 2xx such as 204 that can't carry the file) | `RouteFailed("segment 3: HTTP 403")` | next route |
+| HTTP 200 whose body ends with no bytes | `RouteFailed("segment 3: empty body")` | next route |
 | Transport error (reset, timeout) | `Http(..)` | stop (AUD-19 adds retries) |
 
 Treating a 5xx as route trouble means one bad CDN response sends the track to qbz-1 instead
@@ -90,10 +92,11 @@ log (AUD-21) can store it.
 - **Direct.** Stream the body. Without a decryptor, write each chunk to the sink. With one,
   feed each chunk to it with a running chunk index, as the contract says, and write what it
   returns.
-- **Segmented.** Fetch the segments one at a time, strictly in list order, and feed each
-  whole segment with its list index. One at a time keeps memory to one segment (a 10-second
-  24/192 segment is a few MB) and keeps the load on Qobuz low. Fetching a few segments ahead
-  in parallel can come later if downloads are too slow.
+- **Segmented.** Fetch the segments one at a time, strictly in list order. With a decryptor,
+  feed each whole segment with its list index and write what it returns; without one, write
+  each segment as it is, as the contract's test runner does. One at a time keeps memory to
+  one segment (a 10-second 24/192 segment is a few MB) and keeps the load on Qobuz low.
+  Fetching a few segments ahead in parallel can come later if downloads are too slow.
 
 No resuming yet: an interrupted download starts again from zero. Range requests for direct
 files without a decryptor can come with AUD-19.
@@ -131,13 +134,15 @@ runner's error messages name the segment by number, not by URL.
 
 - **Runner:** a fake `MediaFetcher` and a fake `ServiceSession` with scripted routes. Cases:
   the first route works and the second is never asked; `plan()` says `RouteFailed` and the
-  second route serves; a 403 partway through a direct download falls back and the sink was
-  discarded; a decrypt error mid-stream falls back; `Unavailable`, `Auth` and 429 stop
-  without trying another route; all routes failing returns every attempt in order; segments
-  are fed in order with the right indexes; a direct download with a decryptor gets chunk
-  indexes; bytes that `finish()` returns reach the sink after everything `feed` returned; a
-  failing `write` stops without trying another route; a failing `discard` after a route
-  failure stops before the next route starts.
+  second route serves; a later segment answering 403, after earlier segments were written,
+  falls back and the sink was discarded; a transport error partway through a direct body
+  stops without trying another route; a 204 or an empty 200 falls back; a segmented plan
+  without a decryptor writes each segment as it is; a decrypt error mid-stream falls back;
+  `Unavailable`, `Auth` and 429 stop without trying another route; all routes failing
+  returns every attempt in order; segments are fed in order with the right indexes; a direct
+  download with a decryptor gets chunk indexes; bytes that `finish()` returns reach the sink
+  after everything `feed` returned; a failing `write` stops without trying another route; a
+  failing `discard` after a route failure stops before the next route starts.
 - **ReqwestClient:** a tiny HTTP server on `127.0.0.1` inside the test (no internet): status,
   headers and body come through; a body arrives in chunks; no more than the limit run at
   once; a server that never answers times out as `HttpError::Timeout`.
