@@ -342,3 +342,149 @@ async fn a_network_error_does_not_repeat_the_url() {
     assert!(!message.contains("secret-sig"), "{message}");
     assert!(!message.contains("/file"), "{message}");
 }
+
+// ------------------------------------------------------------------ redirects
+
+/// A server that answers every request with `reply` and reports each request it read.
+async fn recording(reply: &'static str) -> (String, mpsc::UnboundedReceiver<String>) {
+    let (seen_tx, seen_rx) = mpsc::unbounded_channel();
+    let base = serve(move |mut stream| {
+        let seen = seen_tx.clone();
+        async move {
+            seen.send(read_request(&mut stream).await).unwrap();
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        }
+    })
+    .await;
+    (base, seen_rx)
+}
+
+/// A server that redirects every request to `location` with `status`.
+async fn redirecting(status: u16, location: String) -> String {
+    serve(move |mut stream| {
+        let location = location.clone();
+        async move {
+            read_request(&mut stream).await;
+            let reply = format!(
+                "HTTP/1.1 {status} Moved\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        }
+    })
+    .await
+}
+
+const OK_REPLY: &str = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+
+#[tokio::test]
+async fn a_redirect_to_the_same_host_keeps_the_request_headers() {
+    // One server: /start redirects to /end on the same host and port.
+    let (seen_tx, mut seen_rx) = mpsc::unbounded_channel();
+    let base = serve(move |mut stream| {
+        let seen = seen_tx.clone();
+        async move {
+            let request = read_request(&mut stream).await;
+            let reply = if request.starts_with("GET /start") {
+                "HTTP/1.1 302 Found\r\nLocation: /end\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            } else {
+                seen.send(request).unwrap();
+                OK_REPLY
+            };
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        }
+    })
+    .await;
+
+    let response = client(ClientConfig::default())
+        .send(HttpRequest::get(format!("{base}/start")).header("X-User-Auth-Token", "made-up"))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status, 200);
+    let seen = seen_rx.recv().await.unwrap().to_ascii_lowercase();
+    assert!(seen.starts_with("get /end"), "{seen}");
+    assert!(seen.contains("x-user-auth-token: made-up"), "{seen}");
+}
+
+#[tokio::test]
+async fn a_redirect_to_another_host_drops_the_request_headers() {
+    // Another port is another origin: the token and app id must not reach it.
+    let (target, mut seen_rx) = recording(OK_REPLY).await;
+    let start = redirecting(302, format!("{target}/file")).await;
+
+    let response = client(ClientConfig::default())
+        .send(
+            HttpRequest::get(format!("{start}/api"))
+                .header("X-User-Auth-Token", "made-up")
+                .header("X-App-Id", "123"),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.body, b"ok");
+    let seen = seen_rx.recv().await.unwrap().to_ascii_lowercase();
+    assert!(seen.starts_with("get /file"), "{seen}");
+    assert!(!seen.contains("x-user-auth-token"), "{seen}");
+    assert!(!seen.contains("x-app-id"), "{seen}");
+    assert!(!seen.contains("referer"), "{seen}");
+}
+
+#[tokio::test]
+async fn a_post_redirected_with_303_becomes_a_get_without_its_body() {
+    let (target, mut seen_rx) = recording(OK_REPLY).await;
+    let start = redirecting(303, format!("{target}/done")).await;
+
+    client(ClientConfig::default())
+        .send(HttpRequest::post(
+            format!("{start}/form"),
+            Body::Form(vec![("password".into(), "made-up".into())]),
+        ))
+        .await
+        .unwrap();
+
+    let seen = seen_rx.recv().await.unwrap();
+    assert!(seen.starts_with("GET /done"), "{seen}");
+    assert!(!seen.contains("made-up"), "{seen}");
+}
+
+#[tokio::test]
+async fn a_body_is_not_resent_to_another_host() {
+    // 307 and 308 keep the method and body; to another host that would leak the body.
+    let (target, mut seen_rx) = recording(OK_REPLY).await;
+    let start = redirecting(307, format!("{target}/form")).await;
+
+    let error = client(ClientConfig::default())
+        .send(HttpRequest::post(
+            format!("{start}/form"),
+            Body::Form(vec![("password".into(), "made-up".into())]),
+        ))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, HttpError::Network(_)), "{error:?}");
+    assert!(seen_rx.try_recv().is_err(), "the other host was asked");
+}
+
+#[tokio::test]
+async fn endless_redirects_stop() {
+    let (seen_tx, _seen_rx) = mpsc::unbounded_channel::<()>();
+    let base = serve(move |mut stream| {
+        let _keep = seen_tx.clone();
+        async move {
+            read_request(&mut stream).await;
+            let reply = "HTTP/1.1 302 Found\r\nLocation: /again\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        }
+    })
+    .await;
+
+    let error = client(ClientConfig::default())
+        .send(HttpRequest::get(format!("{base}/again")))
+        .await
+        .unwrap_err();
+
+    let HttpError::Network(message) = &error else {
+        panic!("expected a network error, got {error:?}");
+    };
+    assert!(message.contains("redirects"), "{message}");
+}

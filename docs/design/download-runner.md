@@ -53,7 +53,9 @@ Both go through the same client, so its limits cover API calls and media alike:
   semaphore. A config setting can raise it later.
 - Timeouts: 15 s to connect, 60 s without receiving a byte.
 - A plain `Audyne/<version>` user agent; nothing that identifies the user.
-- Redirects followed (reqwest's default of 10).
+- Redirects followed by the client itself, up to 10. A redirect to another host drops the
+  plugin's headers (app id, token, session id) and never resends a request body; HTTPS never
+  redirects to plain HTTP; no `Referer` is sent.
 - No retries yet. Retry with back-off and honouring `Retry-After` is
   [AUD-19](https://davidjuarez.atlassian.net/browse/AUD-19) (R-22), which wraps this client.
 
@@ -152,7 +154,8 @@ runner's error messages name the segment by number, not by URL.
 - **ReqwestClient:** a tiny HTTP server on `127.0.0.1` inside the test (no internet): status,
   headers and body come through; a body arrives in chunks; no more than the limit run at
   once; a server that never answers times out as `HttpError::Timeout`; an API response over
-  the size limit, sent without a `Content-Length`, is refused.
+  the size limit, sent without a `Content-Length`, is refused; a redirect to another host
+  arrives without the request's headers, and a body is never resent there.
 
 ## Not in this story
 
