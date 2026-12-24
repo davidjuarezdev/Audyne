@@ -58,13 +58,26 @@ impl FileSink {
             ));
         };
         // Flush and sync before the rename, so the final name never points at bytes that are
-        // still only in memory. If any step fails, dropping `self` removes the part file.
-        let file = file.into_inner().map_err(io::IntoInnerError::into_error)?;
-        file.sync_all()?;
+        // still only in memory. If any step fails, the file goes back into `self`, still
+        // locked, and dropping `self` removes the part file before letting go of the lock.
+        let file = match file.into_inner() {
+            Ok(file) => file,
+            Err(error) => {
+                let (error, writer) = error.into_parts();
+                self.file = Some(writer);
+                return Err(error);
+            }
+        };
         // Rename while the file is still open and locked, so no other sink can take the part
         // file between the two steps. Both Unix and Windows allow it: std opens files with
         // delete sharing on Windows.
-        fs::rename(&self.part, &self.target)?;
+        if let Err(error) = file
+            .sync_all()
+            .and_then(|()| fs::rename(&self.part, &self.target))
+        {
+            self.file = Some(BufWriter::new(file));
+            return Err(error);
+        }
         self.part_on_disk = false;
         drop(file);
         sync_folder_of(&self.target);
@@ -72,12 +85,16 @@ impl FileSink {
     }
 
     fn remove_part(&mut self) -> io::Result<()> {
-        // Close the file first: Windows will not remove a file that is still open.
-        self.file = None;
         if !self.part_on_disk {
+            self.file = None;
             return Ok(());
         }
-        match fs::remove_file(&self.part) {
+        // Remove the name while the file is still open and locked, then close it. Closing
+        // first would let another sink claim the part file just before we removed it. Both
+        // Unix and Windows allow it: std opens files with delete sharing on Windows.
+        let removed = fs::remove_file(&self.part);
+        self.file = None;
+        match removed {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => {
                 self.part_on_disk = false;
