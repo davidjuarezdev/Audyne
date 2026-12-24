@@ -42,11 +42,21 @@ jobs:
         id: earlier
         shell: bash
         run: |
+          # `gh pr diff` and `gh pr view` show the PR as it is now, so review only
+          # while this run's commit is still the PR's newest (for example, not when
+          # an older run is re-run after a later push).
+          current=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.head.sha')
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "::error::Commit $HEAD_SHA is no longer the newest commit on this PR ($current is), so this run doesn't review it. The run for $current does."
+            exit 1
+          fi
+          # Only a marker on a line of its own counts, so a comment that quotes one
+          # in a sentence or a code span doesn't mark a commit as reviewed.
           comments=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" \
             --jq '.[] | select(.user.login == "claude[bot]") | .body')
           printf '%s\n' "$comments" \
-            | { grep -oE 'claude-code-review sha=[0-9a-f]{40}' || true; } \
-            | cut -d= -f2 > "$RUNNER_TEMP/reviewed-commits.txt"
+            | { grep -oE '^<!-- claude-code-review sha=[0-9a-f]{40} -->[[:space:]]*$' || true; } \
+            | { grep -oE '[0-9a-f]{40}' || true; } > "$RUNNER_TEMP/reviewed-commits.txt"
           if grep -qx "$HEAD_SHA" "$RUNNER_TEMP/reviewed-commits.txt"; then
             echo "Commit $HEAD_SHA already has a Claude review, so this run skips it."
             echo "reviewed=true" >> "$GITHUB_OUTPUT"
@@ -61,6 +71,20 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 1
+
+      # `gh pr view --comments` leaves out inline review threads, so Claude reads
+      # them, and the replies to its inline findings, from this file.
+      - name: Collect the inline review threads
+        if: steps.earlier.outputs.reviewed != 'true'
+        shell: bash
+        run: |
+          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/comments?per_page=100" \
+            --jq '.[] | "## Comment \(.id) by \(.user.login) on \(.path) line \(.line // .original_line // "?")"
+              + (if .in_reply_to_id then ", replying to comment \(.in_reply_to_id)" else "" end)
+              + "\n\n\(.body)\n"' > claude-review-inline-comments.md
+          if [ ! -s claude-review-inline-comments.md ]; then
+            echo "No inline review comments yet." > claude-review-inline-comments.md
+          fi
 
       - name: Run Claude Code Review
         if: steps.earlier.outputs.reviewed != 'true'
@@ -79,7 +103,7 @@ jobs:
 
             This review runs on every push, so the PR may already have reviews from you. Each review covers the whole PR as it is at its commit. Follow these steps in order and don't skip any:
 
-            1. Read the PR's title, description, commits and changed files with `gh pr view ${{ github.event.pull_request.number }} --json title,body,commits,files`. Then read its comments, including your earlier reviews and the replies to them, with `gh pr view ${{ github.event.pull_request.number }} --comments`.
+            1. Read the PR's title, description, commits and changed files with `gh pr view ${{ github.event.pull_request.number }} --json title,body,commits,files`. Then read its comments, including your earlier reviews and the replies to them, with `gh pr view ${{ github.event.pull_request.number }} --comments`, and read the file `claude-review-inline-comments.md` in the working directory: it holds the inline review comments and their replies, which `gh pr view` doesn't show.
             2. Read the whole diff with `gh pr diff ${{ github.event.pull_request.number }}`. If it is long, read all of it, in parts if you need to; don't stop after the first files. Open the changed files in the working directory when you need the code around a change.
             3. Read the repository rules that apply to the changed files: CONTRIBUTING.md, any CLAUDE.md, and the design docs or ADRs that the PR or the code points to.
             4. Look for real problems that this PR brings in: code that won't compile or parse, logic that gives wrong results, errors that are dropped or that lose data, security problems, workflow YAML that GitHub can't run, and clear breaks of a written repository rule (quote the rule). Don't report style, nitpicks, anything that CI's lint or tests will catch, problems that were there before this PR, or guesses that the code doesn't back up.
@@ -111,7 +135,7 @@ jobs:
         run: |
           posted=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" \
             --jq '.[] | select(.user.login == "claude[bot]") | .body' \
-            | grep -c "claude-code-review sha=$HEAD_SHA" || true)
+            | grep -cE "^<!-- claude-code-review sha=$HEAD_SHA -->[[:space:]]*$" || true)
           if [ "${posted:-0}" -gt 0 ]; then
             echo "Claude's review of commit $HEAD_SHA is on the PR."
             exit 0
