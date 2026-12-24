@@ -100,7 +100,8 @@ GitKraken: click **Push** in the toolbar. The first time, it asks which remote; 
 On GitHub, a yellow banner offers **Compare & pull request** for a branch you just pushed.
 Click it, check that the base is `main`, start the title with the Jira key
 (`AUD-9: Download Qobuz albums`), write what the PR does and why, list the requirement IDs
-it implements, and click **Create pull request**. Open it as a **draft** if
+it implements, and click **Create pull request**. In the description, name Jira issues the
+way [Naming issues in PR text](#naming-issues-in-pr-text) shows. Open it as a **draft** if
 it is not ready for review yet.
 
 GitKraken: in the left panel, hover **PULL REQUESTS** and click **+**.
@@ -180,6 +181,26 @@ the charter and the requirements live in the project's Confluence space
   Every PR has an issue, even a one-line fix: a small Task or Bug takes seconds to create.
 - **New work found along the way** becomes a new issue in the backlog, not an addition to
   the current PR (see rule 2).
+
+### Naming issues in PR text
+
+A bare key such as `AUD-39` does not say whether it is an epic, a story, a task or a bug.
+So in text people read on GitHub (PR descriptions, PR comments and review replies), the
+first mention of an issue gives its **type, key and short name**, with the key linked to
+the issue:
+
+> Story [AUD-31](https://davidjuarez.atlassian.net/browse/AUD-31) (Qobuz sign-in) is next,
+> on top of Story [AUD-14](https://davidjuarez.atlassian.net/browse/AUD-14) (Qobuz response
+> parsers). Task [AUD-39](https://davidjuarez.atlassian.net/browse/AUD-39) (live Qobuz
+> checks) stays blocked.
+
+In Markdown that is `Story [AUD-31](https://davidjuarez.atlassian.net/browse/AUD-31) (Qobuz
+sign-in)`. Later mentions of the same issue in the same text can use the key alone.
+
+PR titles, branch names and commit messages keep the plain key-first format
+(`AUD-31: Sign in to Qobuz`, `AUD-31 Add password fallback`): the GitHub for Atlassian app
+links them by the key, and they stay short. Text written by review bots follows its own
+format.
 
 ## Spec first for features
 
