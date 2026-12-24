@@ -656,6 +656,21 @@ async fn qbz1_lists_the_init_segment_plus_n_segments() {
 }
 
 #[tokio::test]
+async fn qbz1_refuses_a_segment_count_no_track_could_have() {
+    let huge = body("file-url-fmt27.json", |b| {
+        b["key"] = json!(q::wrapped_key(&CONTENT_KEY, &SESSION_KEY));
+        b["url_template"] = json!(SEGMENTS);
+        b["n_segments"] = json!(u32::MAX);
+    });
+    let http = Arc::new(qobuz(|h| {
+        h.on(&url("session/start"), 200, session_start(LATER))
+            .on(&url("file/url"), 200, huge)
+    }));
+    let error = qbz1_plan(&http).await.unwrap_err();
+    assert!(matches!(error, ServiceError::Parse(_)), "{error:?}");
+}
+
+#[tokio::test]
 async fn qbz1_signs_session_start_and_file_url() {
     let http = Arc::new(qobuz(qbz1_ok));
     qbz1_plan(&http).await.unwrap();
