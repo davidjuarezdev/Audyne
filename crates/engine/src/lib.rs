@@ -18,4 +18,4 @@ mod runner;
 
 pub use fetch::{MediaBody, MediaFetcher, Sink};
 pub use http::{ClientConfig, ReqwestClient};
-pub use runner::{Attempt, DownloadError, Downloaded, download_track};
+pub use runner::{Attempt, DownloadError, Downloaded, MAX_SEGMENT_BYTES, download_track};

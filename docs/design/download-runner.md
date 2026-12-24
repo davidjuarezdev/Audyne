@@ -40,7 +40,8 @@ later. The CLI, server and desktop app all call it, so none of them repeats the 
 `ReqwestClient` wraps one `reqwest::Client` per service and offers:
 
 - **`HttpClient`** (the contract's trait), for the plugin's API calls. It reads the whole
-  response into memory, which is fine for JSON.
+  response into memory, which is fine for JSON. A response over 16 MiB (`max_response_bytes`)
+  is refused as it arrives, with or without a `Content-Length`, as `HttpError::Network`.
 - **`MediaFetcher`** (an engine trait, not in the contract), for media bytes. It hands back
   the body in chunks as they arrive, so a 150 MB hi-res FLAC never sits in memory whole.
   Plugins never see this trait: the contract already says the host, not the plugin, fetches
@@ -96,7 +97,9 @@ log (AUD-21) can store it.
 - **Segmented.** Fetch the segments one at a time, strictly in list order. With a decryptor,
   feed each whole segment with its list index and write what it returns; without one, write
   each segment as it is, as the contract's test runner does. One at a time keeps memory to
-  one segment (a 10-second 24/192 segment is a few MB) and keeps the load on Qobuz low.
+  one segment (a 10-second 24/192 segment is a few MB) and keeps the load on Qobuz low. A
+  segment held for a decryptor may not grow past 32 MiB (`MAX_SEGMENT_BYTES`); a larger one
+  fails the route with `RouteFailed`, so the next route is tried.
   Fetching a few segments ahead in parallel can come later if downloads are too slow.
 
 No resuming yet: an interrupted download starts again from zero. Range requests for direct
@@ -116,8 +119,9 @@ disk or a missing folder will fail the next route too. `ServiceError` describes 
 not the local disk, so the runner's own error type carries a separate variant for it
 (`DownloadError::Sink(io::Error)`, next to the per-route attempts). Specifically:
 
-- `write` fails: stop and return the sink error. The runner still calls `discard`, but a
-  failure there doesn't replace the first error.
+- `write` fails, or the route stops the download: return that error. The runner still calls
+  `discard`, but a failure there doesn't replace the first error, which says what to do next
+  (such as signing in again); it is logged as a warning instead.
 - `discard` fails after a route failed: stop and return the sink error with the route
   attempts so far. The next route starts only after a successful `discard`, so bytes from two
   routes can never end up in one file.
@@ -143,10 +147,12 @@ runner's error messages name the segment by number, not by URL.
   returns every attempt in order; segments are fed in order with the right indexes; a direct
   download with a decryptor gets chunk indexes; bytes that `finish()` returns reach the sink
   after everything `feed` returned; a failing `write` stops without trying another route; a
-  failing `discard` after a route failure stops before the next route starts.
+  failing `discard` after a route failure stops before the next route starts; a segment too
+  big to hold for its decryptor falls back.
 - **ReqwestClient:** a tiny HTTP server on `127.0.0.1` inside the test (no internet): status,
   headers and body come through; a body arrives in chunks; no more than the limit run at
-  once; a server that never answers times out as `HttpError::Timeout`.
+  once; a server that never answers times out as `HttpError::Timeout`; an API response over
+  the size limit, sent without a `Content-Length`, is refused.
 
 ## Not in this story
 
