@@ -99,6 +99,11 @@ impl<'a> Node<'a> {
         self.value.is_object()
     }
 
+    /// Missing, or an explicit `null`.
+    pub(crate) fn is_null(&self) -> bool {
+        self.value.is_null()
+    }
+
     /// The error for a required value that is missing or unusable.
     pub(crate) fn missing(&self) -> ServiceError {
         ServiceError::Parse(format!(
