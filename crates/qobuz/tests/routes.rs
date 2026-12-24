@@ -336,6 +336,35 @@ async fn a_retired_get_file_url_tries_the_next_route() {
 }
 
 #[tokio::test]
+async fn a_get_file_url_that_answers_403_tries_the_next_route() {
+    // ADR 0004: a blocked legacy endpoint must not stop qbz-1 from being tried.
+    let http = Arc::new(qobuz(|h| h.on(&url("track/getFileUrl"), 403, "")));
+    let error = session(&http)
+        .await
+        .plan(TRACK, Quality::HiRes192, LEGACY)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ServiceError::RouteFailed(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn a_get_file_url_that_answers_401_means_sign_in_again() {
+    let http = Arc::new(qobuz(|h| {
+        h.on(
+            &url("track/getFileUrl"),
+            401,
+            r#"{"status":"error","code":401,"message":"User authentication is required."}"#,
+        )
+    }));
+    let error = session(&http)
+        .await
+        .plan(TRACK, Quality::HiRes192, LEGACY)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ServiceError::Auth(_)), "{error:?}");
+}
+
+#[tokio::test]
 async fn a_bundle_without_secrets_tries_the_next_route() {
     let http = Arc::new(
         FakeHttp::new()
