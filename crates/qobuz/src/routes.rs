@@ -212,13 +212,17 @@ impl QobuzSession {
             }
             Err(ServiceError::Parse(m)) => {
                 // The page or bundle no longer looks the way we read it. That won't change
-                // within this session.
-                *self.secrets.lock().expect("secrets lock") = Some(Vec::new());
+                // within this session. Another download may have read the secrets in the
+                // meantime; keep those rather than overwrite them with the empty marker.
+                self.secrets
+                    .lock()
+                    .expect("secrets lock")
+                    .get_or_insert_with(Vec::new);
                 Err(ServiceError::Parse(m))
             }
             // The web player's page and bundle are public and live on their own host, so a
-            // 403, a 404 or a failed connection there says nothing about the account, the
-            // track or the API. Only this route needs them: let the host try qbz-1. Not
+            // 403, a 404, a 429 or a failed connection there says nothing about the account,
+            // the track or the API. Only this route needs them: let the host try qbz-1. Not
             // remembered, since it may pass next time.
             Err(ServiceError::Auth(m) | ServiceError::NotFound(m)) => {
                 Err(ServiceError::RouteFailed(m))
@@ -226,6 +230,9 @@ impl QobuzSession {
             Err(ServiceError::Http(e)) => Err(ServiceError::RouteFailed(format!(
                 "web player: could not be reached ({e})"
             ))),
+            Err(ServiceError::RateLimited { .. }) => {
+                Err(ServiceError::RouteFailed("web player: rate limited".into()))
+            }
             Err(other) => Err(other),
         }
     }

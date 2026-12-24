@@ -466,6 +466,32 @@ async fn a_missing_web_player_tries_the_next_route() {
 }
 
 #[tokio::test]
+async fn a_rate_limited_web_player_tries_the_next_route() {
+    // A 429 from the web player's host limits that host, not the API that qbz-1 uses.
+    for page_or_bundle in [LOGIN_PAGE, BUNDLE] {
+        let http = Arc::new(
+            FakeHttp::new()
+                .on(page_or_bundle, 429, "")
+                .on(LOGIN_PAGE, 200, LOGIN_HTML)
+                .on(
+                    &url("user/login"),
+                    200,
+                    r#"{"user_auth_token":"t","user":{"id":42}}"#,
+                ),
+        );
+        let error = session_with_app_id(&http)
+            .await
+            .plan(TRACK, Quality::HiRes192, LEGACY)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, ServiceError::RouteFailed(_)),
+            "HTTP 429 from {page_or_bundle}: {error:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_preview_only_track_is_unavailable() {
     let http = Arc::new(qobuz(|h| {
         h.on(
