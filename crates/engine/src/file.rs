@@ -21,7 +21,12 @@ pub fn part_path(target: &Path) -> PathBuf {
 ///
 /// The part file is created on the first write, replacing any left by an earlier run, and
 /// locked until the sink is done with it: a second sink for the same target fails its first
-/// write with [`io::ErrorKind::ResourceBusy`] instead of mixing its bytes in.
+/// write with [`io::ErrorKind::ResourceBusy`] instead of mixing its bytes in. That guard needs
+/// a file system that can lock files; on one that can't (some network shares), the sink
+/// writes without it, and two sinks for the same target can overwrite each other.
+///
+/// A target whose name ends in `.part` is refused, so one sink's final name can never be
+/// another sink's part file.
 /// [`discard`](Sink::discard) removes it, and so does dropping the sink without committing,
 /// which covers a download that stops partway for any reason.
 pub struct FileSink {
@@ -31,6 +36,12 @@ pub struct FileSink {
     /// The part file is on disk and is this sink's to remove. Kept apart from `file`, so a
     /// commit that fails after closing the file still removes it.
     part_on_disk: bool,
+    /// Bytes were written since the part file was created or last discarded.
+    has_bytes: bool,
+    /// The part file couldn't be removed or emptied, so it still holds discarded bytes. It is
+    /// kept open and locked, so no other sink can claim it, and the next write empties it
+    /// first.
+    stale: bool,
 }
 
 impl FileSink {
@@ -42,6 +53,8 @@ impl FileSink {
             part,
             file: None,
             part_on_disk: false,
+            has_bytes: false,
+            stale: false,
         }
     }
 
@@ -51,11 +64,17 @@ impl FileSink {
     /// Committing a sink nothing was written to is an error: an empty file is never a
     /// track, and no file is created.
     pub fn commit(mut self) -> io::Result<PathBuf> {
-        let Some(file) = self.file.take() else {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "the download wrote no bytes",
-            ));
+        // Checked before taking the file, so a part file left by a failed discard stays with
+        // `self` and is removed when it drops.
+        let file = match self.file.take() {
+            Some(file) if self.has_bytes => file,
+            other => {
+                self.file = other;
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "the download wrote no bytes",
+                ));
+            }
         };
         // Flush and sync before the rename, so the final name never points at bytes that are
         // still only in memory. If any step fails, the file goes back into `self`, still
@@ -94,21 +113,23 @@ impl FileSink {
         // Unix and Windows allow it: std opens files with delete sharing on Windows.
         // If removing fails, the file stays open and locked, so a retry (the next `discard`
         // or `Drop`) still owns it and can't remove a part file another sink has claimed. It
-        // is emptied instead, so a later write still starts from nothing.
+        // is emptied instead, so a later write still starts from nothing; if even that fails,
+        // it is marked stale and the next write empties it first.
+        self.has_bytes = false;
         match fs::remove_file(&self.part) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
                 if let Some(writer) = self.file.take() {
                     // Drop the buffered bytes unwritten, then empty the file.
                     let (mut file, _unwritten) = writer.into_parts();
-                    if file.set_len(0).and_then(|()| file.rewind()).is_ok() {
-                        self.file = Some(BufWriter::new(file));
-                    }
+                    self.stale = file.set_len(0).and_then(|()| file.rewind()).is_err();
+                    self.file = Some(BufWriter::new(file));
                 }
                 Err(error)
             }
             _ => {
                 self.file = None;
                 self.part_on_disk = false;
+                self.stale = false;
                 Ok(())
             }
         }
@@ -123,14 +144,37 @@ impl Sink for FileSink {
             return Ok(());
         }
         let file = match &mut self.file {
-            Some(file) => file,
+            Some(file) => {
+                if self.stale {
+                    let inner = file.get_mut();
+                    inner.set_len(0)?;
+                    inner.rewind()?;
+                    self.stale = false;
+                }
+                file
+            }
             None => {
+                if self
+                    .target
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("part"))
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!(
+                            "{} ends in .part, the name used for downloads in progress",
+                            self.target.display()
+                        ),
+                    ));
+                }
                 let opened = open_locked(&self.part)?;
                 self.part_on_disk = true;
                 self.file.insert(BufWriter::new(opened))
             }
         };
-        file.write_all(bytes)
+        file.write_all(bytes)?;
+        self.has_bytes = true;
+        Ok(())
     }
 
     fn discard(&mut self) -> io::Result<()> {
@@ -179,17 +223,35 @@ fn claim(file: File, part: &Path) -> io::Result<Option<File>> {
         Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Unsupported => {}
         Err(TryLockError::Error(error)) => return Err(error),
     }
-    let opened = same_file::Handle::from_file(file.try_clone()?)?;
-    let still_the_part = match same_file::Handle::from_path(part) {
-        Ok(at_path) => at_path == opened,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
-        Err(error) => return Err(error),
-    };
-    if !still_the_part {
+    if !still_names(&file, part)? {
         return Ok(None);
     }
     file.set_len(0)?;
     Ok(Some(file))
+}
+
+/// Whether `path` still names the open `file`. On Unix this compares device and inode from
+/// metadata, which needs no read permission on the file (a stale part file may be
+/// write-only).
+#[cfg(unix)]
+fn still_names(file: &File, path: &Path) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let opened = file.metadata()?;
+    match fs::metadata(path) {
+        Ok(at_path) => Ok(at_path.dev() == opened.dev() && at_path.ino() == opened.ino()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(not(unix))]
+fn still_names(file: &File, path: &Path) -> io::Result<bool> {
+    let opened = same_file::Handle::from_file(file.try_clone()?)?;
+    match same_file::Handle::from_path(path) {
+        Ok(at_path) => Ok(at_path == opened),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 fn busy(part: &Path) -> io::Error {
@@ -199,9 +261,9 @@ fn busy(part: &Path) -> io::Error {
     )
 }
 
-/// After a rename, sync the folder too, so the new name survives a power cut. Unix only
-/// (Windows has no way to open a folder for this), and best effort: the file itself is
-/// already safe on disk, so a failure here is only logged.
+/// After a rename, try to sync the folder too, so the new name survives a power cut. Unix
+/// only (Windows has no way to open a folder for this), and best effort: the file itself is
+/// already safe on disk, so a failure here is only logged and the commit still succeeds.
 fn sync_folder_of(target: &Path) {
     #[cfg(unix)]
     {
@@ -302,5 +364,52 @@ mod tests {
         drop(other);
         drop(sink);
         assert!(!part.exists(), "Drop removed it once it could");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stale_part_file_that_cannot_be_read_is_still_overwritten() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("track.flac");
+        let part = part_path(&target);
+        fs::write(&part, b"left by a crash").unwrap();
+        fs::set_permissions(&part, fs::Permissions::from_mode(0o200)).unwrap();
+
+        let mut sink = FileSink::new(&target);
+        sink.write(b"the new track").unwrap();
+        sink.commit().unwrap();
+
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"the new track");
+    }
+
+    #[test]
+    fn a_sink_that_discarded_its_bytes_has_nothing_to_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("track.flac");
+        let mut sink = FileSink::new(&target);
+        sink.write(b"from the first route").unwrap();
+        sink.discard().unwrap();
+
+        assert_eq!(
+            sink.commit().unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn a_target_named_like_a_part_file_is_refused() {
+        // Otherwise a sink for `track.flac.part` could replace the part file of a sink for
+        // `track.flac` and have its bytes published under the other name.
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["track.flac.part", "track.flac.PART"] {
+            let target = dir.path().join(name);
+            let mut sink = FileSink::new(&target);
+            let error = sink.write(b"bytes").unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name}");
+            assert!(!part_path(&target).exists());
+        }
     }
 }
