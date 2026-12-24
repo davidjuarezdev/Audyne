@@ -75,7 +75,17 @@ impl QobuzSession {
                 // Signature refused: this secret is for another region. Try the next one.
                 continue;
             }
-            let file = parse::legacy_file(api::check(ENDPOINT, &response)?)?;
+            let body = match api::check(ENDPOINT, &response) {
+                Ok(body) => body,
+                // A bad token answers 401 and stays `Auth`. A 403 from this one endpoint can
+                // mean it is blocked or retired (ADR 0004), which says nothing about qbz-1,
+                // so let the host try it. If the account really is refused, qbz-1 says so.
+                Err(ServiceError::Auth(m)) if response.status == 403 => {
+                    return Err(ServiceError::RouteFailed(m));
+                }
+                Err(e) => return Err(e),
+            };
+            let file = parse::legacy_file(body)?;
             self.remember_secret(secret);
             if file.sample {
                 return Err(ServiceError::Unavailable(format!(
