@@ -331,6 +331,7 @@ async fn the_first_route_serves_and_the_second_is_never_asked() {
     assert_eq!(sink.contents(), b"fLaC-audio");
     assert_eq!(sink.discards(), 0);
     assert_eq!(session.asked(), vec![LEGACY]);
+    assert!(done.attempts.is_empty(), "{:?}", done.attempts);
 }
 
 #[tokio::test]
@@ -348,6 +349,9 @@ async fn a_plan_that_fails_on_its_route_falls_back() {
     assert_eq!(done.route, QBZ1);
     assert_eq!(sink.contents(), b"fLaC");
     assert_eq!(session.asked(), vec![LEGACY, QBZ1]);
+    // The route that failed first is still reported, so the caller can say why.
+    let failed: Vec<RouteId> = done.attempts.iter().map(|a| a.route).collect();
+    assert_eq!(failed, vec![LEGACY]);
 }
 
 #[tokio::test]

@@ -23,7 +23,7 @@ runner (crates/engine)                               plugin session
       Direct:    stream chunks ─▶ decryptor? ─▶ sink
       Segmented: each segment  ─▶ decryptor  ─▶ sink
     decryptor.finish() ─▶ final bytes ─▶ sink
-    ok  ──▶ return Downloaded { route, quality, format, bytes }
+    ok  ──▶ return Downloaded { route, quality, format, bytes, attempts }
     err ──▶ sink.discard(); next route only if err.try_next_route()
 ```
 
@@ -116,6 +116,31 @@ which implements a file sink. When a route fails partway, the runner calls `disc
 trying the next route, so bytes from two routes never mix. On success the runner returns and
 the caller commits.
 
+**The file sink (AUD-17).** `FileSink::new(target)` writes to `<target>.part`, created on
+the first write that has bytes (a stale part file from an earlier crash is overwritten; an
+empty write creates and changes nothing). `discard` removes it. `commit` flushes and syncs
+the file, then renames it to `target`, replacing a file already there; committing a sink
+that got no bytes, or one with a write that failed partway, is an error and creates
+nothing. Dropping the sink without committing removes the part file, which covers a task
+that stops partway or a panic. Removal is best effort: if it fails, the failure is logged
+and the part file stays until the next download of that track overwrites it.
+`download_to_file` runs `download_track` into a `FileSink` and commits only on success, so
+the final name appears only after the last byte and the decryptor's `finish()` succeed.
+The part file is locked while a sink writes it, so a second download of the same track at
+the same time fails instead of mixing its bytes in. That needs a file system that can lock
+files: on one that can't (some network shares), the sink writes without the lock and gives
+no such protection. A target whose name ends in `.part` is refused, so one download's
+final name can't be another's part file. Trailing dots and spaces are ignored for that
+check, because Windows drops them (`track.flac.part.` opens `track.flac.part`). A part
+entry that isn't a plain file (a symlink, a folder, a FIFO), or that is a hard link to the
+track already saved, is refused before anything is emptied. A hard link to some other file
+is not detected; nothing in Audyne makes hard links. A target that doesn't end in a file
+name (an empty path, or one ending in a separator, `.` or `..`) is refused too. On Unix,
+`commit` also tries to sync the folder, so the new name survives a power cut; that step is
+best effort, and a commit still succeeds if it fails (the failure is logged). Power loss
+mid-download can still leave a `.part` file behind; the next download of the same track
+that writes bytes overwrites it.
+
 **When the sink itself fails**, the download stops: no other route is tried, because a full
 disk or a missing folder will fail the next route too. `ServiceError` describes the service,
 not the local disk, so the runner's own error type carries a separate variant for it
@@ -159,8 +184,8 @@ runner's error messages name the segment by number, not by URL.
 
 ## Not in this story
 
-- Retries, back-off and rate limits (AUD-19), the `.part` file and rename (AUD-17), progress
-  events (AUD-28), the download database (AUD-20).
+- Retries, back-off and rate limits (AUD-19), progress events (AUD-28), the download
+  database (AUD-20).
 - Downloading several tracks at once. The CLI downloads one track at a time in Sprint 1.
 
 ## Open question
