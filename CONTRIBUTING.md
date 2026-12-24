@@ -141,12 +141,12 @@ fail or never start without anything turning red, so check each one by name:
 | Codex | A **Codex Review Summary** comment, or a **Codex Review** with suggestions, naming the commit it reviewed | Comment `@codex review` |
 | CodeRabbit | The `CodeRabbit` check and its summary comment | Comment `@coderabbitai review` |
 
-A green check on a later push is not proof of a review. Claude's review and Greptile
-review a PR once on their own, when it is opened for review or marked **Ready for
-review**. After that, the `claude-review` check still runs and passes on every push, but
-it posts nothing new, and Greptile does not run at all. If commits after their review
-change the PR, ask both again as the table shows. Claude's automatic **Code review**
-comment does not name a commit: it covers the newest commit pushed before the comment.
+A green check on a later push is not proof of a review. Greptile reviews a PR once on
+its own, when it is opened for review or marked **Ready for review**, and does not run on
+later pushes. The `claude-review` check runs and passes on every push, but it does not
+always post a new review. Its **Code review** comment names no commit: it covers the
+newest commit pushed before the comment. If commits after a reviewer's last review change
+the PR, ask it again as the table shows.
 
 Codex also starts when a PR is opened for review or marked ready, not while it is a
 draft, and then reviews each new push by itself. CodeRabbit never starts on its own here
@@ -171,9 +171,10 @@ sign at all, it never started.
 
 If a reviewer failed or never started, tell David, find out why (its check's **Details**
 or its comment usually say), and ask it again as the table shows. If any reviewer
-failed, declined or never started and still can't finish, the PR waits until David
-decides to merge without it. Claude lists all six, with their status and commit, before
-it calls one of its PRs clear to merge.
+failed, declined or never started and still can't finish (apart from the unrelated
+`Audit` failure in rule 3), the PR waits until David decides to merge without it.
+Claude lists all six, with their status and commit, before it calls one of its PRs
+clear to merge.
 
 ### 7. Merge
 
