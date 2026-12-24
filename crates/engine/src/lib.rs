@@ -9,13 +9,17 @@
 //! - [`download_track`] tries the session's routes in order, fetches the bytes, feeds them
 //!   through the plan's decryptor and writes the result to a [`Sink`]. It moves to the next
 //!   route only when the error says another route could help.
+//! - [`FileSink`] saves the track under a temporary `.part` name and renames it only when
+//!   the download is complete; [`download_to_file`] puts the two together.
 //!
 //! The design is in `docs/design/download-runner.md`.
 
 mod fetch;
+mod file;
 mod http;
 mod runner;
 
 pub use fetch::{MediaBody, MediaFetcher, Sink};
+pub use file::{FileSink, download_to_file, part_path};
 pub use http::{ClientConfig, ReqwestClient};
 pub use runner::{Attempt, DownloadError, Downloaded, MAX_SEGMENT_BYTES, download_track};

@@ -116,6 +116,16 @@ which implements a file sink. When a route fails partway, the runner calls `disc
 trying the next route, so bytes from two routes never mix. On success the runner returns and
 the caller commits.
 
+**The file sink (AUD-17).** `FileSink::new(target)` writes to `<target>.part`, created on
+the first write (a stale part file from an earlier crash is overwritten). `discard` removes
+it. `commit` flushes and syncs the file, then renames it to `target`, replacing a file
+already there; committing a sink that got no bytes is an error and creates nothing. Dropping
+the sink without committing removes the part file, which covers a task that stops partway or
+a panic. `download_to_file` runs `download_track` into a `FileSink` and commits only on
+success, so the final name appears only after the last byte and the decryptor's `finish()`
+succeed. Power loss mid-download can still leave a `.part` file behind; the next download of
+the same track overwrites it.
+
 **When the sink itself fails**, the download stops: no other route is tried, because a full
 disk or a missing folder will fail the next route too. `ServiceError` describes the service,
 not the local disk, so the runner's own error type carries a separate variant for it
@@ -159,8 +169,8 @@ runner's error messages name the segment by number, not by URL.
 
 ## Not in this story
 
-- Retries, back-off and rate limits (AUD-19), the `.part` file and rename (AUD-17), progress
-  events (AUD-28), the download database (AUD-20).
+- Retries, back-off and rate limits (AUD-19), progress events (AUD-28), the download
+  database (AUD-20).
 - Downloading several tracks at once. The CLI downloads one track at a time in Sprint 1.
 
 ## Open question
