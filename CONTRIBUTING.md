@@ -174,11 +174,10 @@ sign at all, it never started.
 If a reviewer failed, declined or never started, tell David, find out why (its check's
 **Details** or its comment usually say), and ask it again as the table shows. Asking
 again may not help a reviewer that declines on purpose, such as Greptile refusing some
-code. If any reviewer
-failed, declined or never started and still can't finish (apart from the unrelated
-`Audit` failure in rule 3), the PR waits until David decides to merge without it.
-Claude lists all six, with their status and commit, before it calls one of its PRs
-clear to merge.
+code. If any reviewer failed, declined or never started and still can't finish (apart
+from the unrelated `Audit` failure in rule 3), the PR waits until David decides to merge
+without it. Claude lists all six, with their status and commit, before it calls one of
+its PRs clear to merge.
 
 ### 7. Merge
 
