@@ -266,22 +266,27 @@ fn claim(file: File, part: &Path, target: &Path) -> io::Result<Option<File>> {
     Ok(Some(file))
 }
 
-/// Refuses a target that can't be a track's final name. One with no file name, or ending in
-/// a separator, would put its part file somewhere else (`music/` gives `music/.part`), where
-/// it could empty a file it has nothing to do with.
+/// Refuses a target that can't be a track's final name. One whose path doesn't end in its
+/// file name (no file name at all, a trailing separator, or a trailing `.` component) would
+/// put its part file somewhere else (`music/` gives `music/.part`, `music/.` gives
+/// `music/..part`), where it could empty a file it has nothing to do with.
 ///
 /// A final name ending in `.part` could be another sink's part file, so it is refused too.
 /// Trailing dots and spaces are ignored first: Windows drops them from a name, so
 /// `track.flac.part.` and `track.flac.part ` both open `track.flac.part` there.
 fn refuse_bad_target(target: &Path) -> io::Result<()> {
-    let ends_in_separator = target
-        .as_os_str()
-        .to_string_lossy()
-        .ends_with(std::path::is_separator);
-    if target.file_name().is_none() || ends_in_separator {
+    // `Path::file_name` skips a trailing separator or `.`, but the part file is named from
+    // the raw path, so the raw path must end in exactly that name.
+    let ends_in_its_name = target.file_name().is_some_and(|name| {
+        target
+            .as_os_str()
+            .as_encoded_bytes()
+            .ends_with(name.as_encoded_bytes())
+    });
+    if !ends_in_its_name {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("{:?} names no file to save the track as", target),
+            format!("{target:?} names no file to save the track as"),
         ));
     }
     let name = target.file_name().map(|n| n.to_string_lossy());
@@ -640,13 +645,26 @@ mod tests {
         fs::write(&saved, b"a saved track").unwrap();
         let mut folder = dir.path().as_os_str().to_owned();
         folder.push(std::path::MAIN_SEPARATOR_STR);
-        for target in [PathBuf::from(folder), PathBuf::new(), dir.path().join("..")] {
+        let mut dot = dir.path().as_os_str().to_owned();
+        dot.push(std::path::MAIN_SEPARATOR_STR);
+        dot.push(".");
+        // `<dir>/.` would put its part file at `<dir>/..part`.
+        let near = dir.path().join("..part");
+        fs::write(&near, b"another saved track").unwrap();
+        let targets = [
+            PathBuf::from(folder),
+            PathBuf::new(),
+            dir.path().join(".."),
+            PathBuf::from(dot),
+        ];
+        for target in targets {
             let mut sink = FileSink::new(&target);
             let error = sink.write(b"new bytes").unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{target:?}");
             drop(sink);
         }
         assert_eq!(fs::read(&saved).unwrap(), b"a saved track");
+        assert_eq!(fs::read(&near).unwrap(), b"another saved track");
     }
 
     #[cfg(unix)]

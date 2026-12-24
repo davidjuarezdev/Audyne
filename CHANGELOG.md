@@ -17,17 +17,17 @@ number. Write it for a reader who wants to know what changed, not how.
   fallback. A link from another site, a broken link or an album link gets a clear message.
   Tested end to end against recorded Qobuz responses with a small real FLAC, which the tests
   decode start to finish. (#19)
+- Qobuz download routes: the plain file (`getFileUrl`, signed with the web player's region
+  secrets) first, the encrypted qbz-1 stream second, each reporting the quality Qobuz really
+  serves (read from the file's bit depth and sample rate, or from its format when Qobuz
+  leaves those out). Tested against the recorded responses, including whole downloads through the
+  runner that fall back to qbz-1 when getFileUrl is refused or its link has expired. (#14)
 - Downloads are saved atomically: the bytes go to `<name>.part`, which is renamed to the
   final name only once the whole track has arrived and decrypted. A download that fails or
   is interrupted leaves no file under the final name, and a file already there is replaced
   only by a complete one. Two downloads of the same track at once can't mix their bytes,
   and a finished download also reports the routes that failed before the one that served.
   (#18)
-- Qobuz download routes: the plain file (`getFileUrl`, signed with the web player's region
-  secrets) first, the encrypted qbz-1 stream second, each reporting the quality Qobuz really
-  serves (read from the file's bit depth and sample rate, or from its format when Qobuz
-  leaves those out). Tested against the recorded responses, including whole downloads through the
-  runner that fall back to qbz-1 when getFileUrl is refused or its link has expired. (#14)
 - The download runner (`crates/engine`): it tries each route in order, fetches the file or
   its segments, feeds them through the decryptor and writes the result, falling back to the
   next route only when another route could help. Sign-in, rights, rate limits and network
