@@ -124,8 +124,12 @@ the sink without committing removes the part file, which covers a task that stop
 a panic. `download_to_file` runs `download_track` into a `FileSink` and commits only on
 success, so the final name appears only after the last byte and the decryptor's `finish()`
 succeed. The part file is locked while a sink writes it, so a second download of the same
-track at the same time fails instead of mixing its bytes in. On Unix, `commit` also syncs the
-folder, so the new name survives a power cut. Power loss mid-download can still leave a
+track at the same time fails instead of mixing its bytes in. That needs a file system that
+can lock files: on one that can't (some network shares), the sink writes without the lock and
+gives no such protection. A target whose name ends in `.part` is refused, so one download's
+final name can't be another's part file. On Unix, `commit` also tries to sync the folder, so
+the new name survives a power cut; that step is best effort, and a commit still succeeds if
+it fails (the failure is logged). Power loss mid-download can still leave a
 `.part` file behind; the next download of the same track that writes bytes overwrites it.
 
 **When the sink itself fails**, the download stops: no other route is tried, because a full
