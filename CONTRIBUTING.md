@@ -19,6 +19,7 @@ workflow is in [ADR 0005](docs/adr/0005-main-known-good-branch-per-change.md).
    Codex and CodeRabbit each review the PR. A reviewer that failed, declined or never
    started holds the merge until it is retried and finishes, or until David decides to
    merge without it (see [Check that every reviewer finished](#check-that-every-reviewer-finished)).
+   The one exception is the unrelated `Audit` failure that rule 3 allows.
 5. **Never commit secrets:** tokens, passwords, cookies, session IDs, keys, or unredacted
    API responses. If one slips in, change the password or revoke the token first, then
    clean up.
@@ -114,7 +115,7 @@ When the PR is ready for review (opened normally, or a draft you have marked **R
 review**), move its Jira issue to **In Review**. While it is a draft, the issue stays in
 In Progress.
 
-### 6. Review and wait for CI
+### 6. Review, and wait for CI and the reviewers
 
 - Read the **Files changed** tab. You do not need to understand every line of Rust; check
   that the change does what the spec says, and ask the AI "why" about anything surprising.
@@ -133,7 +134,7 @@ fail or never start without anything turning red, so check each one by name:
 
 | Reviewer | Where its result shows | How to ask it again |
 |---|---|---|
-| CI | The `Lint (...)`, `Test (...)` and `Audit (...)` checks | Push a fix, or open the check's **Details** and click **Re-run jobs** |
+| CI | The `Lint (...)`, `Test (...)` and `Audit (...)` checks (an unrelated `Audit` failure is allowed, per rule 3) | Push a fix, or open the check's **Details** and click **Re-run jobs** |
 | CodeQL | The `CodeQL` and `Analyze (...)` checks | Open the `Analyze` check's **Details** and click **Re-run jobs** |
 | Claude's review | A **Code review** comment from `claude[bot]`, or its reply when asked with `@claude` (the `claude-review` check alone is not enough, see below) | Comment `@claude Please review this PR at its newest commit` |
 | Greptile | The section it writes at the end of the PR description: a confidence score, a summary and the last commit it reviewed. Read it, not just the `Greptile Review` check, which stays green when Greptile declines | Comment `@greptileai` |
@@ -144,7 +145,8 @@ A green check on a later push is not proof of a review. Claude's review and Grep
 review a PR once on their own, when it is opened for review or marked **Ready for
 review**. After that, the `claude-review` check still runs and passes on every push, but
 it posts nothing new, and Greptile does not run at all. If commits after their review
-change the PR, ask both again as the table shows.
+change the PR, ask both again as the table shows. Claude's automatic **Code review**
+comment does not name a commit: it covers the newest commit pushed before the comment.
 
 Codex also starts when a PR is opened for review or marked ready, not while it is a
 draft, and then reviews each new push by itself. CodeRabbit never starts on its own here
