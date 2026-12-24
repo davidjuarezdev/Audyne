@@ -148,12 +148,12 @@ fn time_zones(script: &str) -> Vec<(&str, &str, &str)> {
         .collect()
 }
 
-/// Non-empty, and only letters, digits, `_` and `=`.
+/// Non-empty, and only the base64url alphabet (letters, digits, `-`, `_`) and `=`.
 fn is_b64_word(text: &str) -> bool {
     !text.is_empty()
         && text
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '=')
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '='))
 }
 
 #[cfg(test)]
@@ -173,6 +173,24 @@ mod tests {
             [(
                 "Berlin".to_string(),
                 "made-up-secret-berlin-0123456789".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn reads_a_secret_whose_encoding_has_a_dash() {
+        // base64url uses `-` as well as `_`: "made-up-secret-with-a-dash~>>>>9" encodes to
+        // a string with two dashes in it.
+        let script = concat!(
+            r#"m.initialSeed("bWFkZS11cC1zZWNyZXQt",window.utimezone.london);"#,
+            r#"{name:"Europe/London",info:"d2l0aC1hLWRhc2h-Pj4-Pjk=","#,
+            r#"extras:"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQR"}"#,
+        );
+        assert_eq!(
+            secrets(script),
+            [(
+                "London".to_string(),
+                "made-up-secret-with-a-dash~>>>>9".to_string()
             )]
         );
     }

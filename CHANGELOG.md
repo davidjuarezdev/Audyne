@@ -13,7 +13,8 @@ number. Write it for a reader who wants to know what changed, not how.
 ### Added
 - Qobuz download routes: the plain file (`getFileUrl`, signed with the web player's region
   secrets) first, the encrypted qbz-1 stream second, each reporting the quality Qobuz really
-  serves. Tested against the recorded responses, including whole downloads through the
+  serves (read from the file's bit depth and sample rate, or from its format when Qobuz
+  leaves those out). Tested against the recorded responses, including whole downloads through the
   runner that fall back to qbz-1 when getFileUrl is refused or its link has expired. (#14)
 - The download runner (`crates/engine`): it tries each route in order, fetches the file or
   its segments, feeds them through the decryptor and writes the result, falling back to the
