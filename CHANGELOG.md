@@ -11,6 +11,12 @@ number. Write it for a reader who wants to know what changed, not how.
 ## [Unreleased]
 
 ### Added
+- The `audyne` command line: `audyne download <Qobuz track link>` signs in (in the browser,
+  or with email and password), looks the track up and saves it as
+  `Artist - Title (Version).flac`, plain file first and the encrypted stream as the
+  fallback. A link from another site, a broken link or an album link gets a clear message.
+  Tested end to end against recorded Qobuz responses with a small real FLAC, which the tests
+  decode start to finish. (#19)
 - Downloads are saved atomically: the bytes go to `<name>.part`, which is renamed to the
   final name only once the whole track has arrived and decrypted. A download that fails or
   is interrupted leaves no file under the final name, and a file already there is replaced

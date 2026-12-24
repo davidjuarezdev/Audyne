@@ -21,8 +21,11 @@ Phase 0 (research) is done:
   [`docs/design/plugin-contract.md`](docs/design/plugin-contract.md)) merged in
   [PR #4](https://github.com/davidjuarezdev/Audyne/pull/4).
 
-Next is Phase 1, the command-line MVP for Qobuz. The roadmap, its gates and the work are
-tracked in the project's Jira and Confluence (see [Documentation](#documentation)).
+Phase 1, the command-line MVP for Qobuz, is under way: `audyne download` saves one track
+from its link (see [Using the command line](#using-the-command-line)). It is tested against
+recorded Qobuz responses; the live check waits for a Qobuz subscription. The roadmap, its
+gates and the work are tracked in the project's Jira and Confluence (see
+[Documentation](#documentation)).
 
 ## Repository layout
 
@@ -30,7 +33,7 @@ tracked in the project's Jira and Confluence (see [Documentation](#documentation
 |---|---|
 | [`docs/`](docs/) | Decision records (ADRs) and design docs |
 | [`probes/qobuz-probe/`](probes/qobuz-probe) | Phase 0 throwaway probe of Qobuz's stream routes |
-| [`crates/`](crates/) | The Rust workspace: the plugin contract and the Qobuz plugin (being built); the core next |
+| [`crates/`](crates/) | The Rust workspace: the plugin contract, the Qobuz plugin, the engine (HTTP client, download runner, file sink) and the CLI |
 | [`.github/workflows/`](.github/workflows) | CI and the Claude Code review workflows |
 
 ## Building
@@ -44,6 +47,22 @@ cargo test
 
 The probe is a separate project; see its [README](probes/qobuz-probe/README.md) for how to
 run it.
+
+## Using the command line
+
+Download one track from its Qobuz link, as FLAC in the best quality your account allows:
+
+```powershell
+cargo run --release -p audyne-cli -- download https://open.qobuz.com/track/123456789
+```
+
+- `--out <folder>` saves somewhere other than the current folder (created if missing). The
+  file is named `Artist - Title (Version).flac`.
+- Sign-in opens qobuz.com in your browser by default. `--login password` uses email and
+  password instead: `--email` or `QOBUZ_EMAIL` for the email, `QOBUZ_PASSWORD` for the
+  password, or you are asked for whatever is missing.
+- You sign in on every run for now; keeping the sign-in in the system keychain comes later.
+- A download that fails or is interrupted leaves no file behind under the track's name.
 
 ## Documentation
 
