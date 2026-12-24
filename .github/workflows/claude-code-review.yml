@@ -21,13 +21,15 @@ jobs:
       !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # A newer push to the same PR cancels a review still running for an older
-    # commit, so Claude's usage goes on the newest commit. A re-run doesn't cancel
-    # anything: it waits for the running review, so re-running an older commit's
-    # job can't stop the newest commit's review.
+    # A newer push to the same PR cancels a review still running or waiting for
+    # an older commit, so Claude's usage goes on the newest commit. A re-run gets
+    # a group of its own, so it can't cancel or replace any other review, and a
+    # re-run of an older commit stops at the first step.
     concurrency:
-      group: claude-review-${{ github.event.pull_request.number }}
-      cancel-in-progress: ${{ github.run_attempt == '1' }}
+      group: >-
+        claude-review-${{ github.event.pull_request.number }}${{
+        github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
     permissions:
       contents: read
       pull-requests: read
@@ -39,11 +41,16 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       # The last non-blank line of each of Claude's PR comments. A review ends with
-      # its marker line, so a marker shown earlier in a comment, for example in a
-      # code block that explains it, doesn't count as a review.
+      # its marker line, so a marker shown earlier in a comment doesn't count, and
+      # neither does a comment that ends inside a code block (a ``` or ~~~ fence
+      # that is never closed).
       LAST_LINES: >-
-        .[] | select(.user.login == "claude[bot]") | (.body // "")
-        | split("\n") | map(select(test("\\S"))) | last // empty
+        .[] | select(.user.login == "claude[bot]") | (.body // "") | split("\n")
+        | select(reduce .[] as $l (null; . as $f
+            | if $f == null then ($l | capture("^ {0,3}(?<f>`{3,}|~{3,})") | .f) // null
+              elif ($l | test("^ {0,3}" + $f + $f[0:1] + "*\\s*$")) then null
+              else $f end) == null)
+        | map(select(test("\\S"))) | last // empty
 
     steps:
       - name: Look for an earlier review of this commit
@@ -55,7 +62,7 @@ jobs:
           # an older run is re-run after a later push).
           current=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.head.sha')
           if [ "$current" != "$HEAD_SHA" ]; then
-            echo "::error::Commit $HEAD_SHA is no longer the newest commit on this PR ($current is), so this run doesn't review it. The run for $current does."
+            echo "::error::Commit $HEAD_SHA is no longer the newest commit on this PR ($current is), so this run doesn't review it. Look at the claude-review check on $current instead."
             exit 1
           fi
           # Only a marker that is the whole last line of a comment counts, so one
