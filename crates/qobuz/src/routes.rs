@@ -17,6 +17,11 @@ use audyne_plugin_api::{
     ServiceError, Source,
 };
 
+/// The most segments one track's plan may list. The recorded track has 30, so this leaves a
+/// wide margin. The count comes from Qobuz and the plan is built before anything is fetched,
+/// so a bad value must not size a huge list.
+const MAX_SEGMENTS: u32 = 10_000;
+
 /// The plain-file route: `track/getFileUrl`.
 pub const LEGACY: RouteId = RouteId("legacy");
 /// The encrypted-segments route: `session/start` and `file/url`.
@@ -180,6 +185,12 @@ impl QobuzSession {
         // init segment is unconfirmed (AUD-39). If it does, segment n doesn't exist and its
         // fetch fails; were the list one short, the decryptor's finish() would fail. Either
         // way the download fails loudly instead of writing a short file.
+        if file.n_segments > MAX_SEGMENTS {
+            return Err(ServiceError::Parse(format!(
+                "file/url: {} segments is more than the {MAX_SEGMENTS} a track can have",
+                file.n_segments
+            )));
+        }
         let segments = (0..=file.n_segments)
             .map(|n| HttpRequest::get(file.url_template.replace("$SEGMENT$", &n.to_string())))
             .collect();
