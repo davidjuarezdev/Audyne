@@ -9,7 +9,8 @@ use crate::fetch::{MediaBody, MediaFetcher};
 use audyne_plugin_api::{
     Body, HttpClient, HttpError, HttpRequest, HttpResponse, Method, async_trait,
 };
-use reqwest::header::{CONTENT_TYPE, HeaderMap};
+use reqwest::Url;
+use reqwest::header::{CONTENT_TYPE, HeaderMap, LOCATION};
 use std::error::Error as _;
 use std::sync::Arc;
 use std::time::Duration;
@@ -44,7 +45,10 @@ impl Default for ClientConfig {
 
 /// The host's HTTP client for one service.
 ///
-/// Redirects are followed (up to 10). There are no retries yet: retry with back-off and
+/// Redirects are followed here, not by reqwest (up to 10), so that a redirect to another
+/// host never carries the plugin's headers: tokens such as `X-User-Auth-Token` are not ones
+/// reqwest knows to strip. HTTPS never redirects to plain HTTP, and a request body is never
+/// sent again to another host. There are no retries yet: retry with back-off and
 /// honouring `Retry-After` is AUD-19, which wraps this client. The user agent is a plain
 /// `Audyne/<version>`, with nothing that identifies the user.
 #[derive(Debug, Clone)]
@@ -60,6 +64,8 @@ impl ReqwestClient {
             .user_agent(concat!("Audyne/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(config.connect_timeout)
             .read_timeout(config.read_timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .referer(false)
             .build()
             .map_err(transport_error)?;
         Ok(Self {
@@ -69,10 +75,11 @@ impl ReqwestClient {
         })
     }
 
-    /// Wait for a free place, then send the request and wait for the status and headers.
+    /// Wait for a free place, then send the request and wait for the status and headers,
+    /// following redirects.
     async fn start(
         &self,
-        request: HttpRequest,
+        mut request: HttpRequest,
     ) -> Result<(reqwest::Response, OwnedSemaphorePermit), HttpError> {
         let permit = self
             .permits
@@ -81,6 +88,21 @@ impl ReqwestClient {
             .await
             .map_err(|_| HttpError::Cancelled)?;
 
+        for _ in 0..=MAX_REDIRECTS {
+            let response = self.send_once(&request).await?;
+            let Some(target) = redirect_target(&response) else {
+                return Ok((response, permit));
+            };
+            request = follow(request, response.status().as_u16(), target)?;
+        }
+        Err(HttpError::Network(format!(
+            "more than {MAX_REDIRECTS} redirects"
+        )))
+    }
+
+    /// One request, no redirects followed.
+    async fn send_once(&self, request: &HttpRequest) -> Result<reqwest::Response, HttpError> {
+        let request = request.clone();
         let mut builder = match request.method {
             Method::Get => self.client.get(&request.url),
             Method::Post => self.client.post(&request.url),
@@ -94,9 +116,56 @@ impl ReqwestClient {
             None => builder,
         };
 
-        let response = builder.send().await.map_err(transport_error)?;
-        Ok((response, permit))
+        builder.send().await.map_err(transport_error)
     }
+}
+
+/// As many redirects as reqwest's default policy follows.
+const MAX_REDIRECTS: usize = 10;
+
+/// Where a redirect response points, resolved against the URL that answered. `None` when
+/// the response is not a redirect (or names no usable target), so it is returned as is.
+fn redirect_target(response: &reqwest::Response) -> Option<Url> {
+    if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+        return None;
+    }
+    let location = response.headers().get(LOCATION)?.to_str().ok()?;
+    response.url().join(location).ok()
+}
+
+/// The request to send after a redirect to `target`. Error messages never name either URL:
+/// their query strings can carry signatures (R-32).
+fn follow(mut request: HttpRequest, status: u16, target: Url) -> Result<HttpRequest, HttpError> {
+    let from = Url::parse(&request.url)
+        .map_err(|_| HttpError::Network("redirected from an unparsable URL".into()))?;
+    if !matches!(target.scheme(), "http" | "https") {
+        return Err(HttpError::Network(format!(
+            "refused a redirect to a {} URL",
+            target.scheme()
+        )));
+    }
+    if from.scheme() == "https" && target.scheme() != "https" {
+        return Err(HttpError::Network(
+            "refused a redirect from HTTPS to plain HTTP".into(),
+        ));
+    }
+    // 303 always, and 301 or 302 after a POST, become a GET without the body (what browsers
+    // and reqwest do); 307 and 308 keep both.
+    if status == 303 || (matches!(status, 301 | 302) && request.method == Method::Post) {
+        request.method = Method::Get;
+        request.body = None;
+    }
+    if target.origin() != from.origin() {
+        if request.body.is_some() {
+            return Err(HttpError::Network(
+                "refused to send a request body again to another host".into(),
+            ));
+        }
+        // App ids, tokens and session ids are for the host that was asked, not this one.
+        request.headers.clear();
+    }
+    request.url = target.into();
+    Ok(request)
 }
 
 #[async_trait]
@@ -187,4 +256,44 @@ fn transport_error(error: reqwest::Error) -> HttpError {
         source = cause.source();
     }
     HttpError::Network(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn url(s: &str) -> Url {
+        Url::parse(s).unwrap()
+    }
+
+    #[test]
+    fn https_never_redirects_to_plain_http() {
+        let request = HttpRequest::get("https://api.example/a").header("X-Token", "made-up");
+        let error = follow(request, 302, url("http://api.example/b")).unwrap_err();
+        assert!(matches!(error, HttpError::Network(m) if m.contains("plain HTTP")));
+    }
+
+    #[test]
+    fn plain_http_may_move_to_https() {
+        let request = HttpRequest::get("http://api.example/a");
+        let next = follow(request, 301, url("https://api.example/a")).unwrap();
+        assert_eq!(next.url, "https://api.example/a");
+    }
+
+    #[test]
+    fn a_307_to_the_same_host_keeps_the_method_and_body() {
+        let request = HttpRequest::post(
+            "https://api.example/a",
+            Body::Form(vec![("k".into(), "v".into())]),
+        );
+        let next = follow(request, 307, url("https://api.example/b")).unwrap();
+        assert_eq!(next.method, Method::Post);
+        assert!(next.body.is_some());
+    }
+
+    #[test]
+    fn only_web_urls_are_followed() {
+        let request = HttpRequest::get("https://api.example/a");
+        assert!(follow(request, 302, url("file:///etc/passwd")).is_err());
+    }
 }
