@@ -113,7 +113,7 @@ pub async fn download_track(
             }
             Err(RouteError::Sink(source)) => {
                 // Still throw away the partial output, but the write error is the one to report.
-                let _ = sink.discard();
+                discard_after_stop(sink);
                 return Err(DownloadError::Sink { source, attempts });
             }
             Err(RouteError::Service(error)) => error,
@@ -123,7 +123,7 @@ pub async fn download_track(
         tracing::warn!(%route, %error, fall_back, "route failed");
         attempts.push(Attempt { route, error });
         if !fall_back {
-            let _ = sink.discard();
+            discard_after_stop(sink);
             return Err(DownloadError::Stopped { attempts });
         }
         // The next route starts only from an empty output, so two routes never share a file.
@@ -132,6 +132,15 @@ pub async fn download_track(
         }
     }
     Err(DownloadError::AllRoutesFailed { attempts })
+}
+
+/// Throw away the partial output when the download stops anyway. The error that stopped it
+/// is the one to report (it says what to do next, such as signing in again), so a failed
+/// discard is logged rather than returned.
+fn discard_after_stop(sink: &mut dyn Sink) {
+    if let Err(error) = sink.discard() {
+        tracing::warn!(%error, "could not discard the partial output");
+    }
 }
 
 /// Why one route stopped: the service's side, or our own output.
@@ -225,6 +234,11 @@ async fn fetch_direct(
     Ok(decryptor)
 }
 
+/// The most one segment may hold when a decryptor needs it whole, so it sits in memory
+/// first. Qobuz's qbz-1 segments are a few MB each; a larger one is refused as it arrives
+/// and the route fails (`RouteFailed`), so the next route is tried.
+pub const MAX_SEGMENT_BYTES: usize = 32 * 1024 * 1024;
+
 /// Segments, one at a time in list order. A decryptor gets each one whole, with its index.
 async fn fetch_segments(
     fetcher: &dyn MediaFetcher,
@@ -244,6 +258,13 @@ async fn fetch_segments(
         while let Some(chunk) = body.next_chunk().await? {
             received += chunk.len();
             if decryptor.is_some() {
+                if whole.len() + chunk.len() > MAX_SEGMENT_BYTES {
+                    return Err(ServiceError::RouteFailed(format!(
+                        "{label}: over the {} MiB a segment may hold in memory",
+                        MAX_SEGMENT_BYTES / (1024 * 1024)
+                    ))
+                    .into());
+                }
                 whole.extend_from_slice(&chunk);
             } else {
                 out.write(&chunk)?;

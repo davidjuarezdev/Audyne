@@ -4,7 +4,9 @@
 //! URL with a fixed status and body pieces, and a sink that records every call. A toy
 //! decryptor (XOR) stands in for qbz-1, so the tests can check what reached the sink.
 
-use audyne_engine::{DownloadError, MediaBody, MediaFetcher, Sink, download_track};
+use audyne_engine::{
+    DownloadError, MAX_SEGMENT_BYTES, MediaBody, MediaFetcher, Sink, download_track,
+};
 use audyne_plugin_api::{
     AudioFormat, Codec, Container, Decryptor, DownloadPlan, HttpError, HttpRequest, MediaRef,
     Quality, Resolved, RouteId, ServiceError, ServiceSession, Source, async_trait,
@@ -530,6 +532,31 @@ async fn segments_are_fed_whole_in_order_with_their_list_index() {
 
     assert_eq!(*fed.lock().unwrap(), vec![(0, 4), (1, 4), (2, 4)]);
     assert_eq!(sink.contents(), b"fLaC-one-two");
+}
+
+#[tokio::test]
+async fn a_segment_too_big_to_buffer_tries_the_next_route() {
+    // A decryptor needs each segment whole, so the runner holds it in memory. One that
+    // grows past the limit is refused before it is held, and the decryptor never sees it.
+    let (decryptor, fed) = xor();
+    let decryptor = Mutex::new(Some(decryptor));
+    let session = FakeSession::new(&[QBZ1, LEGACY])
+        .route(QBZ1, move || {
+            let d = decryptor.lock().unwrap().take();
+            Ok(segmented(QBZ1, &["https://cdn/s0"], d))
+        })
+        .route(LEGACY, || Ok(direct(LEGACY, "https://cdn/file", None)));
+    let half = vec![0u8; MAX_SEGMENT_BYTES / 2 + 1];
+    let fetcher = FakeFetcher::default()
+        .with("https://cdn/s0", ok(&[&half, &half]))
+        .with("https://cdn/file", ok(&[b"fLaC"]));
+    let mut sink = RecordingSink::default();
+
+    let done = run(&session, &fetcher, &mut sink).await.unwrap();
+
+    assert_eq!(done.route, LEGACY);
+    assert!(fed.lock().unwrap().is_empty(), "the decryptor was fed");
+    assert_eq!(sink.contents(), b"fLaC");
 }
 
 #[tokio::test]

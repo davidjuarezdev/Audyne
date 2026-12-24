@@ -154,6 +154,58 @@ async fn a_media_body_arrives_in_pieces() {
 }
 
 #[tokio::test]
+async fn an_api_response_over_the_size_limit_is_refused() {
+    // Chunked, with no Content-Length: the limit is checked while the body arrives.
+    let base = serve(|mut stream| async move {
+        read_request(&mut stream).await;
+        let head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+        stream.write_all(head.as_bytes()).await.unwrap();
+        stream.write_all(b"6\r\n{\"a\":1\r\n").await.unwrap();
+        stream.flush().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        stream
+            .write_all(b"6\r\n,\"b\":2\r\n0\r\n\r\n")
+            .await
+            .unwrap();
+    })
+    .await;
+    let small = client(ClientConfig {
+        max_response_bytes: 10,
+        ..ClientConfig::default()
+    });
+
+    let error = small
+        .send(HttpRequest::get(format!("{base}/api/big")))
+        .await
+        .unwrap_err();
+
+    let HttpError::Network(message) = &error else {
+        panic!("expected a network error, got {error:?}");
+    };
+    assert!(message.contains("10 bytes"), "{message}");
+}
+
+#[tokio::test]
+async fn an_api_response_at_the_size_limit_comes_through() {
+    let base = serve(|mut stream| async move {
+        read_request(&mut stream).await;
+        let reply = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789";
+        stream.write_all(reply.as_bytes()).await.unwrap();
+    })
+    .await;
+    let small = client(ClientConfig {
+        max_response_bytes: 10,
+        ..ClientConfig::default()
+    });
+
+    let response = small
+        .send(HttpRequest::get(format!("{base}/api/ok")))
+        .await
+        .unwrap();
+    assert_eq!(response.body, b"0123456789");
+}
+
+#[tokio::test]
 async fn no_more_than_the_limit_run_at_once() {
     let active = Arc::new(AtomicUsize::new(0));
     let most = Arc::new(AtomicUsize::new(0));

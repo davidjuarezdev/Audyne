@@ -25,6 +25,10 @@ pub struct ClientConfig {
     pub connect_timeout: Duration,
     /// How long to wait for the next byte, at any point of a response.
     pub read_timeout: Duration,
+    /// The largest whole response [`HttpClient::send`] will hold in memory. API answers are
+    /// small JSON; a bigger body is refused as it arrives, with or without a
+    /// `Content-Length`. Media bodies are read in pieces and have no such limit here.
+    pub max_response_bytes: usize,
 }
 
 impl Default for ClientConfig {
@@ -33,6 +37,7 @@ impl Default for ClientConfig {
             max_in_flight: 2,
             connect_timeout: Duration::from_secs(15),
             read_timeout: Duration::from_secs(60),
+            max_response_bytes: 16 * 1024 * 1024,
         }
     }
 }
@@ -46,6 +51,7 @@ impl Default for ClientConfig {
 pub struct ReqwestClient {
     client: reqwest::Client,
     permits: Arc<Semaphore>,
+    max_response_bytes: usize,
 }
 
 impl ReqwestClient {
@@ -59,6 +65,7 @@ impl ReqwestClient {
         Ok(Self {
             client,
             permits: Arc::new(Semaphore::new(config.max_in_flight.max(1))),
+            max_response_bytes: config.max_response_bytes,
         })
     }
 
@@ -95,10 +102,24 @@ impl ReqwestClient {
 #[async_trait]
 impl HttpClient for ReqwestClient {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
-        let (response, _permit) = self.start(request).await?;
+        let (mut response, _permit) = self.start(request).await?;
         let status = response.status().as_u16();
         let headers = header_list(response.headers());
-        let body = response.bytes().await.map_err(transport_error)?.to_vec();
+        let limit = self.max_response_bytes;
+        let too_big = || HttpError::Network(format!("response body is over {limit} bytes"));
+        if response
+            .content_length()
+            .is_some_and(|length| length > limit as u64)
+        {
+            return Err(too_big());
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+            if body.len() + chunk.len() > limit {
+                return Err(too_big());
+            }
+            body.extend_from_slice(&chunk);
+        }
         Ok(HttpResponse {
             status,
             headers,
