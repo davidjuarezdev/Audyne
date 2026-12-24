@@ -144,9 +144,11 @@ fail or never start without anything turning red, so check each one by name:
 A green check on a later push is not proof of a review. Greptile reviews a PR once on
 its own, when it is opened for review or marked **Ready for review**, and does not run on
 later pushes. The `claude-review` check runs and passes on every push, but it does not
-always post a new review. Its **Code review** comment names no commit: it covers the
-newest commit pushed before the comment. If commits after a reviewer's last review change
-the PR, ask it again as the table shows.
+always post a new review. Its **Code review** comment names no commit, and its time
+does not prove which commit it read: a push during the review would be newer than what it
+saw. To know the commit, ask with `@claude`, naming the newest commit: its reply says
+which commit it reviewed. If commits after a reviewer's last review change the PR, ask it
+again as the table shows.
 
 Codex also starts when a PR is opened for review or marked ready, not while it is a
 draft, and then reviews each new push by itself. CodeRabbit never starts on its own here
