@@ -41,8 +41,9 @@ number. Write it for a reader who wants to know what changed, not how.
 
 ### Changed
 - CONTRIBUTING says a PR merges only when all six reviewers (CI, CodeQL, Claude's review,
-  Greptile, Codex, CodeRabbit) have finished, or David has decided to go ahead without
-  one, and how to check each and ask it again. (#20)
+  Greptile, Codex, CodeRabbit) have finished on its newest commit, or David has decided to
+  go ahead without one, and how to check each and ask it again. Lint and Test must still
+  pass, and an unrelated `Audit` failure is still allowed. (#20)
 - CONTRIBUTING says what a merge commit's text should be: the PR title with its number as
   the message, kept current as the PR changes, and a short description of the final PR
   that its author gives when it is ready to merge. (#17)

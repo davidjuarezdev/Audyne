@@ -19,7 +19,8 @@ workflow is in [ADR 0005](docs/adr/0005-main-known-good-branch-per-change.md).
    Codex and CodeRabbit each review the PR. A reviewer that failed, declined or never
    started holds the merge until it is retried and finishes, or until David decides to
    merge without it (see [Check that every reviewer finished](#check-that-every-reviewer-finished)).
-   The one exception is the unrelated `Audit` failure that rule 3 allows.
+   David's go-ahead does not cover the `Lint` and `Test` checks, which must pass (rule 3),
+   and the unrelated `Audit` failure that rule 3 allows needs no go-ahead.
 5. **Never commit secrets:** tokens, passwords, cookies, session IDs, keys, or unredacted
    API responses. If one slips in, change the password or revoke the token first, then
    clean up.
@@ -123,7 +124,8 @@ In Progress.
   click **Details** to see why, fix it on the same branch, commit and push again. The PR
   updates by itself. A red `Audit` check is the one exception in rule 3: read why it
   failed, and if the flagged crate is not one this PR changed, merge anyway and fix the
-  advisory in its own PR.
+  advisory in its own PR. A reviewer's check that still fails after a retry, such as
+  `Analyze (rust)`, follows rule 4.
 - Review bots also comment on the PR. Treat their comments as suggestions: fix what is
   right, and say why when you don't.
 
@@ -136,7 +138,7 @@ fail or never start without anything turning red, so check each one by name:
 |---|---|---|
 | CI | The `Lint (...)`, `Test (...)` and `Audit (...)` checks (an unrelated `Audit` failure is allowed, per rule 3) | Push a fix, or open the check's **Details** and click **Re-run jobs** |
 | CodeQL | The `CodeQL` and `Analyze (...)` checks | Open the `Analyze` check's **Details** and click **Re-run jobs** |
-| Claude's review | A **Code review** comment from `claude[bot]`, or its reply when asked with `@claude` (the `claude-review` check alone is not enough, see below) | Comment `@claude Please review this PR at its newest commit` |
+| Claude's review | A **Code review** comment from `claude[bot]`, or its reply when asked with `@claude`, which names the commit (the automatic comment doesn't, and the `claude-review` check alone is not enough, see below) | Comment `@claude Please review this PR at its newest commit` |
 | Greptile | The section it writes at the end of the PR description: a confidence score, a summary and the last commit it reviewed. Read it, not just the `Greptile Review` check, which stays green when Greptile declines | Comment `@greptileai` |
 | Codex | A **Codex Review Summary** comment, or a **Codex Review** with suggestions, naming the commit it reviewed | Comment `@codex review` |
 | CodeRabbit | The `CodeRabbit` check and its summary comment | Comment `@coderabbitai review` |
@@ -158,8 +160,9 @@ before that is silently ignored, so check that its summary says it is processing
 
 Give each reviewer one of four statuses, with the commit it covered:
 
-- **Completed:** it reviewed the PR. Note the commit, so it is clear whether later
-  commits were reviewed too.
+- **Completed:** it reviewed the PR at its newest commit. Note that commit. Once a later
+  commit changes the PR, the reviewer has not finished until it reviews the new commit
+  too. If it doesn't start on its own, ask it again as the table shows.
 - **Failed:** it started but stopped with an error, such as a red check or Codex's
   "unknown error".
 - **Declined:** it ran but chose not to review, such as CodeRabbit's "Review skipped", or
@@ -174,9 +177,10 @@ sign at all, it never started.
 If a reviewer failed, declined or never started, tell David, find out why (its check's
 **Details** or its comment usually say), and ask it again as the table shows. Asking
 again may not help a reviewer that declines on purpose, such as Greptile refusing some
-code. If any reviewer failed, declined or never started and still can't finish (apart
-from the unrelated `Audit` failure in rule 3), the PR waits until David decides to merge
-without it. Claude lists all six, with their status and commit, before it calls one of
+code. If any reviewer failed, declined or never started and still can't finish, the PR
+waits until David decides to merge without it. That go-ahead can't skip the `Lint` and
+`Test` checks, which must pass (rule 3), and the unrelated `Audit` failure in rule 3
+needs none. Claude lists all six, with their status and commit, before it calls one of
 its PRs clear to merge.
 
 ### 7. Merge
