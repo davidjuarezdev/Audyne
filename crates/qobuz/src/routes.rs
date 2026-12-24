@@ -109,6 +109,7 @@ impl QobuzSession {
                 },
             });
         }
+        self.forget_secrets();
         Err(ServiceError::RouteFailed(format!(
             "{ENDPOINT}: none of the {} region secrets signed the request",
             secrets.len()
@@ -137,7 +138,7 @@ impl QobuzSession {
         let response = self.http.send(request).await?;
         let body = api::check(ENDPOINT, &response).inspect_err(|_| {
             // Its lifetime is unconfirmed (AUD-39): don't reuse a session that just failed.
-            self.forget_stream_session();
+            self.forget_stream_session(&stream);
         })?;
         let file = parse::segmented_file(body)?;
 
@@ -190,28 +191,48 @@ impl QobuzSession {
         })
     }
 
-    /// The region secrets, the one that last worked first. Read from the bundle once.
+    /// The region secrets, the one that last worked first. Read from the bundle once per
+    /// session, and again after every cached secret was refused (the web player may have
+    /// changed them). A bundle with none is remembered too, so later downloads go straight
+    /// to qbz-1 instead of fetching the web player each time.
     async fn region_secrets(&self) -> Result<Vec<Secret>, ServiceError> {
         let cached = self.secrets.lock().expect("secrets lock").clone();
-        let secrets = match cached {
-            Some(secrets) => secrets,
-            None => {
-                let fetched = web_player::fetch_secrets(self.http.as_ref())
-                    .await
-                    .map_err(|e| match e {
-                        // The web player's page and bundle are public, so a 403 or 404 there
-                        // says nothing about the account or the track. Only this route needs
-                        // them: let the host try qbz-1.
-                        ServiceError::Auth(m) | ServiceError::NotFound(m) => {
-                            ServiceError::RouteFailed(m)
-                        }
-                        other => other,
-                    })?;
-                *self.secrets.lock().expect("secrets lock") = Some(fetched.clone());
-                fetched
+        if let Some(secrets) = cached {
+            if secrets.is_empty() {
+                return Err(ServiceError::RouteFailed(
+                    "web player: no region secrets in bundle.js (read earlier this session)".into(),
+                ));
             }
-        };
-        Ok(secrets)
+            return Ok(secrets);
+        }
+        match web_player::fetch_secrets(self.http.as_ref()).await {
+            Ok(fetched) => {
+                *self.secrets.lock().expect("secrets lock") = Some(fetched.clone());
+                Ok(fetched)
+            }
+            Err(ServiceError::Parse(m)) => {
+                // The page or bundle no longer looks the way we read it. That won't change
+                // within this session.
+                *self.secrets.lock().expect("secrets lock") = Some(Vec::new());
+                Err(ServiceError::Parse(m))
+            }
+            // The web player's page and bundle are public and live on their own host, so a
+            // 403, a 404 or a failed connection there says nothing about the account, the
+            // track or the API. Only this route needs them: let the host try qbz-1. Not
+            // remembered, since it may pass next time.
+            Err(ServiceError::Auth(m) | ServiceError::NotFound(m)) => {
+                Err(ServiceError::RouteFailed(m))
+            }
+            Err(ServiceError::Http(e)) => Err(ServiceError::RouteFailed(format!(
+                "web player: could not be reached ({e})"
+            ))),
+            Err(other) => Err(other),
+        }
+    }
+
+    /// Drops the cached secrets, so the next download reads the bundle again.
+    fn forget_secrets(&self) {
+        *self.secrets.lock().expect("secrets lock") = None;
     }
 
     /// Moves `secret` to the front, so the next download signs with it first.
@@ -225,6 +246,8 @@ impl QobuzSession {
     }
 
     /// The qbz-1 streaming session, started on first use and replaced before it expires.
+    /// A session that gives no `expires_at` is not reused: its lifetime is unconfirmed
+    /// (AUD-39), and one extra `session/start` per download is cheaper than a failed one.
     async fn stream_session(&self) -> Result<StreamSession, ServiceError> {
         let now = sign::unix_now();
         if let Some(session) = self.stream.lock().expect("stream lock").as_ref()
@@ -249,8 +272,15 @@ impl QobuzSession {
         Ok(session)
     }
 
-    fn forget_stream_session(&self) {
-        *self.stream.lock().expect("stream lock") = None;
+    /// Drops `failed` from the cache, unless another download has already replaced it.
+    fn forget_stream_session(&self, failed: &StreamSession) {
+        let mut cached = self.stream.lock().expect("stream lock");
+        if cached
+            .as_ref()
+            .is_some_and(|s| s.session_id == failed.session_id)
+        {
+            *cached = None;
+        }
     }
 }
 

@@ -355,6 +355,76 @@ async fn a_bundle_without_secrets_tries_the_next_route() {
     assert!(error.try_next_route(), "{error:?}");
 }
 
+#[tokio::test]
+async fn a_bundle_without_secrets_is_read_once_per_session() {
+    // Each later download goes straight to qbz-1 instead of fetching the web player again.
+    let http = Arc::new(
+        FakeHttp::new()
+            .on(LOGIN_PAGE, 200, LOGIN_HTML)
+            .on(BUNDLE, 200, r#"x={production:{api:{appId:"123456789"}}}"#)
+            .on(
+                &url("user/login"),
+                200,
+                r#"{"user_auth_token":"t","user":{"id":42}}"#,
+            ),
+    );
+    let session = session_with_app_id(&http).await;
+    for _ in 0..2 {
+        let error = session
+            .plan(TRACK, Quality::HiRes192, LEGACY)
+            .await
+            .unwrap_err();
+        assert!(error.try_next_route(), "{error:?}");
+    }
+    assert_eq!(http.count(BUNDLE), 1);
+}
+
+#[tokio::test]
+async fn secrets_that_all_fail_are_read_again_for_the_next_download() {
+    // The web player may have changed its secrets since the session started.
+    let http = Arc::new(qobuz(|h| {
+        h.on(&url("track/getFileUrl"), 400, BAD_SIGNATURE)
+    }));
+    let session = session_with_app_id(&http).await;
+    for _ in 0..2 {
+        let error = session
+            .plan(TRACK, Quality::HiRes192, LEGACY)
+            .await
+            .unwrap_err();
+        assert!(error.try_next_route(), "{error:?}");
+    }
+    assert_eq!(http.count(BUNDLE), 2);
+}
+
+#[tokio::test]
+async fn secrets_that_work_are_read_once_per_session() {
+    let http = Arc::new(qobuz(legacy_ok));
+    let session = session_with_app_id(&http).await;
+    for _ in 0..2 {
+        session
+            .plan(TRACK, Quality::HiRes192, LEGACY)
+            .await
+            .unwrap();
+    }
+    assert_eq!(http.count(BUNDLE), 1);
+}
+
+#[tokio::test]
+async fn an_unreachable_web_player_tries_the_next_route() {
+    // No answer at all for the login page: the fake fails it as a network error.
+    let http = Arc::new(FakeHttp::new().on(
+        &url("user/login"),
+        200,
+        r#"{"user_auth_token":"t","user":{"id":42}}"#,
+    ));
+    let error = session_with_app_id(&http)
+        .await
+        .plan(TRACK, Quality::HiRes192, LEGACY)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ServiceError::RouteFailed(_)), "{error:?}");
+}
+
 /// A session whose plugin was given the app id, so connecting never reads the web player.
 async fn session_with_app_id(http: &Arc<FakeHttp>) -> Box<dyn ServiceSession> {
     let credentials = Credentials {
