@@ -11,6 +11,9 @@ audyne-plugin-api = { path = "../plugin-api" }
 # The real HTTP client. native-tls uses the system's TLS (SChannel on Windows), as the
 # Phase 0 probe did; "form" sends the form bodies `session/start` and sign-in use.
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "form"] }
+# Tells whether an open file is still the one at a path (Unix and Windows), so a file sink
+# never empties a part file another sink has already renamed to its final name.
+same-file = "1"
 thiserror = "2"
 # The semaphore that keeps at most a few requests in flight per service (R-22).
 tokio = { version = "1", features = ["sync"] }
