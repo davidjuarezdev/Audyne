@@ -16,6 +16,12 @@ number. Write it for a reader who wants to know what changed, not how.
   serves (read from the file's bit depth and sample rate, or from its format when Qobuz
   leaves those out). Tested against the recorded responses, including whole downloads through the
   runner that fall back to qbz-1 when getFileUrl is refused or its link has expired. (#14)
+- Downloads are saved atomically: the bytes go to `<name>.part`, which is renamed to the
+  final name only once the whole track has arrived and decrypted. A download that fails or
+  is interrupted leaves no file under the final name, and a file already there is replaced
+  only by a complete one. Two downloads of the same track at once can't mix their bytes,
+  and a finished download also reports the routes that failed before the one that served.
+  (#18)
 - The download runner (`crates/engine`): it tries each route in order, fetches the file or
   its segments, feeds them through the decryptor and writes the result, falling back to the
   next route only when another route could help. Sign-in, rights, rate limits and network
@@ -44,6 +50,10 @@ number. Write it for a reader who wants to know what changed, not how.
   request and push to `main`, on Linux and Windows; weekly audit. (#5)
 
 ### Changed
+- CONTRIBUTING says a PR merges only when all six reviewers (CI, CodeQL, Claude's review,
+  Greptile, Codex, CodeRabbit) have finished on its newest commit, or David has decided to
+  go ahead without one, and how to check each and ask it again. Lint and Test must still
+  pass, and an unrelated `Audit` failure is still allowed. (#20)
 - CONTRIBUTING says what a merge commit's text should be: the PR title with its number as
   the message, kept current as the PR changes, and a short description of the final PR
   that its author gives when it is ready to merge. (#17)

@@ -16,6 +16,14 @@ thiserror = "2"
 tokio = { version = "1", features = ["sync"] }
 tracing = "0.1"
 
+[target.'cfg(not(unix))'.dependencies]
+# Tells whether an open file is still the one at a path, so a file sink never empties a part
+# file another sink has already renamed to its final name. Unix compares device and inode
+# from metadata instead (see file.rs), which needs no read permission on the file.
+same-file = "1"
+
 [dev-dependencies]
 # The runner tests are async; the HTTP client tests run a tiny server on 127.0.0.1.
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "net", "io-util", "time"] }
+# A temporary folder per file sink test.
+tempfile = "3"

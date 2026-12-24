@@ -31,8 +31,8 @@ pub trait MediaBody: Send {
 
 /// Where the runner writes the plain bytes of one track.
 ///
-/// The runner never names files. A file sink (AUD-17) writes to a `.part` file and renames
-/// it only when the caller commits after a successful download.
+/// The runner never names files. [`FileSink`](crate::FileSink) writes to a `.part` file and
+/// renames it only when the caller commits after a successful download.
 pub trait Sink: Send {
     /// Append bytes to the output.
     fn write(&mut self, bytes: &[u8]) -> io::Result<()>;
