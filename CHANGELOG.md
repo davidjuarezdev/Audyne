@@ -12,9 +12,9 @@ number. Write it for a reader who wants to know what changed, not how.
 
 ### Added
 - The qbz-1 decryptor, on its own: it turns Qobuz's encrypted segments back into the
-  original FLAC. A skipped, repeated or missing segment, or one whose structure or length
-  doesn't match what the init segment promised, is an error instead of a file that cuts
-  out. Downloads don't use it yet; the routes that do come with #14. Tested with streams
+  original FLAC. It refuses a skipped or repeated segment index, a segment with the wrong
+  structure or a length other than the init segment promised, and a stream that ends before
+  every promised segment, instead of writing a file that cuts out. Downloads don't use it yet; the routes that do come with #14. Tested with streams
   the tests encrypt themselves. (#12)
 - Qobuz sign-in: browser (OAuth) first, email and password as the fallback; the session
   checks the token, reports the account's plan and looks up tracks and albums. Qobuz links
