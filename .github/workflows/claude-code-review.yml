@@ -105,12 +105,23 @@ jobs:
       - name: Check that Claude posted its review
         if: steps.earlier.outputs.reviewed != 'true'
         shell: bash
+        env:
+          # Empty when the action exited before starting Claude.
+          SESSION_ID: ${{ steps.claude-review.outputs.session_id }}
         run: |
           posted=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" \
             --jq '.[] | select(.user.login == "claude[bot]") | .body' \
             | grep -c "claude-code-review sha=$HEAD_SHA" || true)
-          if [ "${posted:-0}" -eq 0 ]; then
-            echo "::error::Claude finished without posting a review of commit $HEAD_SHA. Re-run this job, or comment '@claude Please review this PR at its newest commit'."
-            exit 1
+          if [ "${posted:-0}" -gt 0 ]; then
+            echo "Claude's review of commit $HEAD_SHA is on the PR."
+            exit 0
           fi
-          echo "Claude's review of commit $HEAD_SHA is on the PR."
+          ask="comment '@claude Please review this PR at its newest commit'"
+          if [ -z "$SESSION_ID" ]; then
+            # The action only runs a review workflow whose file matches the copy on
+            # main, so a PR that changes this file gets no automatic review.
+            echo "::error::Claude's review did not start, so commit $HEAD_SHA has no review. If this PR changes .github/workflows/claude-code-review.yml, that is expected until it merges. To get a review, $ask."
+          else
+            echo "::error::Claude finished without posting a review of commit $HEAD_SHA. Re-run this job, or $ask."
+          fi
+          exit 1
