@@ -155,6 +155,8 @@ jobs:
           steps.earlier.outputs.reviewed != 'true' }}
         shell: bash
         env:
+          # "skipped" when the checkout or the diff step failed.
+          CLAUDE_STEP: ${{ steps.claude-review.outcome }}
           # Empty when the action exited before starting Claude.
           SESSION_ID: ${{ steps.claude-review.outputs.session_id }}
         run: |
@@ -166,7 +168,9 @@ jobs:
             exit 0
           fi
           ask="comment '@claude Please review this PR at its newest commit'"
-          if [ -z "$SESSION_ID" ]; then
+          if [ "$CLAUDE_STEP" = "skipped" ]; then
+            echo "::error::An earlier step of this job failed, so Claude's review of commit $HEAD_SHA did not start. See that step's log, then re-run this job, or $ask."
+          elif [ -z "$SESSION_ID" ]; then
             # The action only runs a review workflow whose file matches the copy on
             # main, so a PR that changes this file gets no automatic review.
             echo "::error::Claude's review did not start, so commit $HEAD_SHA has no review. If this PR changes .github/workflows/claude-code-review.yml, that is expected until it merges. To get a review, $ask."
