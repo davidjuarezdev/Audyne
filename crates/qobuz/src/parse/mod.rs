@@ -13,6 +13,7 @@
 //! | [`legacy_file`] | `track/getFileUrl` | `url` |
 //! | [`stream_session`] | `session/start` | `session_id` |
 //! | [`segmented_file`] | `file/url` | `url_template`, `n_segments` |
+//! | [`sign_in`] | `oauth/callback`, `user/login` | a token |
 //! | [`api_error`] | any error body | (none: returns `None` if it is not one) |
 //!
 //! Turning HTTP status codes into errors (401 means sign in again, and so on) belongs to the
@@ -104,6 +105,51 @@ pub fn api_error(body: &[u8]) -> Option<ApiError> {
     })
 }
 
+// ------------------------------------------------------------- sign-in
+
+/// What a sign-in call returned: the token, who it belongs to, and the account's plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignIn {
+    pub token: Secret,
+    pub user_id: Option<String>,
+    pub account: Account,
+}
+
+/// The account's subscription, as far as `user/login` says. All `None` when the endpoint
+/// does not include it (`oauth/callback` never does).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Account {
+    /// The plan's short name, such as "Studio".
+    pub plan: Option<String>,
+    pub lossless_streaming: Option<bool>,
+    pub hires_streaming: Option<bool>,
+}
+
+/// `oauth/callback` (browser sign-in) or `user/login` (password or token sign-in).
+///
+/// `oauth/callback` puts `token` and `user_id` at the top; `user/login` sends
+/// `user_auth_token` and a `user` object. Both shapes are accepted from either endpoint.
+pub fn sign_in(endpoint: &'static str, body: &[u8]) -> Result<SignIn, ServiceError> {
+    let doc = json::parse(endpoint, body)?;
+    let root = doc.root();
+    let token = root
+        .get("user_auth_token")
+        .text()
+        .or_else(|| root.get("token").text())
+        .ok_or_else(|| root.get("user_auth_token").missing())?;
+    let user = root.get("user");
+    let params = user.get("credential").get("parameters");
+    Ok(SignIn {
+        token: Secret::new(token),
+        user_id: user.get("id").text().or_else(|| root.get("user_id").text()),
+        account: Account {
+            plan: params.get("short_label").text(),
+            lossless_streaming: params.get("lossless_streaming").flag(),
+            hires_streaming: params.get("hires_streaming").flag(),
+        },
+    })
+}
+
 // ------------------------------------------------------------- metadata
 
 /// `track/get`: one track, with a summary of its album.
@@ -126,6 +172,21 @@ pub fn album(body: &[u8]) -> Result<AlbumInfo, ServiceError> {
         album.tracks.push(track);
     }
     Ok(album)
+}
+
+/// How many tracks an `album/get` album has across all its pages: `tracks.total`, or the
+/// album's `tracks_count` when the page leaves the total out. `None` when neither is given.
+///
+/// A `tracks.total` that is there but unusable is an error, not "one page": guessing would
+/// let a partial album pass for a whole one.
+pub fn album_track_total(body: &[u8]) -> Result<Option<u32>, ServiceError> {
+    let doc = json::parse("album/get", body)?;
+    let root = doc.root();
+    let total = root.get("tracks").get("total");
+    if !total.is_null() {
+        return total.require_u32().map(Some);
+    }
+    Ok(root.get("tracks_count").u32())
 }
 
 /// Reads a track object. `album` is the album it belongs to (the nested `album` field of
@@ -422,6 +483,35 @@ mod tests {
         assert_eq!(quality_from_max(Some(16.0), Some(44.1)), Some(Quality::Cd));
         assert_eq!(quality_from_max(Some(24.0), None), None);
         assert_eq!(quality_from_max(None, Some(96.0)), None);
+    }
+
+    #[test]
+    fn sign_in_from_oauth_callback() {
+        let s = sign_in("oauth/callback", br#"{"token":"t-1","user_id":42}"#).unwrap();
+        assert_eq!(s.token.expose(), "t-1");
+        assert_eq!(s.user_id.as_deref(), Some("42"));
+        assert_eq!(s.account, Account::default());
+    }
+
+    #[test]
+    fn sign_in_from_user_login_with_plan() {
+        let body = br#"{"user_auth_token":"t-2","user":{"id":7,"credential":{"parameters":
+            {"short_label":"Studio","lossless_streaming":true,"hires_streaming":false}}}}"#;
+        let s = sign_in("user/login", body).unwrap();
+        assert_eq!(s.token.expose(), "t-2");
+        assert_eq!(s.user_id.as_deref(), Some("7"));
+        assert_eq!(s.account.plan.as_deref(), Some("Studio"));
+        assert_eq!(s.account.lossless_streaming, Some(true));
+        assert_eq!(s.account.hires_streaming, Some(false));
+    }
+
+    #[test]
+    fn sign_in_without_a_token_names_the_field() {
+        let err = sign_in("user/login", br#"{"user":{"id":7}}"#).unwrap_err();
+        assert_eq!(
+            err,
+            ServiceError::Parse("user/login: missing or unusable `user_auth_token`".into())
+        );
     }
 
     #[test]
