@@ -125,6 +125,9 @@ fn commit_to_saves_under_another_name() {
 
     assert_eq!(saved, dir.path().join("track.mp3"));
     assert_eq!(names_in(dir.path()), ["track.mp3"]);
+}
+
+#[test]
 fn a_commit_that_fails_leaves_no_part_file() {
     // A folder already holds the final name, so the rename fails.
     let dir = folder();
