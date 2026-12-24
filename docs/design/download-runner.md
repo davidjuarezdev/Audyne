@@ -137,8 +137,9 @@ track already saved, is refused before anything is emptied. A hard link to some 
 is not detected; nothing in Audyne makes hard links. A target that doesn't end in a file
 name (an empty path, or one ending in a separator, `.` or `..`) is refused too. On Unix,
 `commit` also tries to sync the folder, so the new name survives a power cut; that step is
-best effort, and a commit still succeeds if it fails (the failure is logged). Power loss mid-download can still leave a `.part` file
-behind; the next download of the same track that writes bytes overwrites it.
+best effort, and a commit still succeeds if it fails (the failure is logged). Power loss
+mid-download can still leave a `.part` file behind; the next download of the same track
+that writes bytes overwrites it.
 
 **When the sink itself fails**, the download stops: no other route is tried, because a full
 disk or a missing folder will fail the next route too. `ServiceError` describes the service,

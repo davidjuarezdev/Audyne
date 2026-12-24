@@ -29,7 +29,8 @@ pub fn part_path(target: &Path) -> PathBuf {
 ///
 /// A target whose name ends in `.part` is refused, so one sink's final name can never be
 /// another sink's part file. Trailing dots and spaces don't count, since Windows drops
-/// them: `track.flac.part.` would open `track.flac.part` there.
+/// them: `track.flac.part.` would open `track.flac.part` there. So is a target whose path
+/// doesn't end in a file name (`music/`, `music/.`, `..` or an empty path).
 pub struct FileSink {
     target: PathBuf,
     part: PathBuf,
