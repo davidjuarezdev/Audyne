@@ -79,7 +79,7 @@ impl FileSink {
     /// as the file extension of the format the route delivered.
     pub fn commit_to(mut self, target: impl Into<PathBuf>) -> io::Result<PathBuf> {
         let target = target.into();
-        refuse_part_name(&target)?;
+        refuse_bad_target(&target)?;
         if self.write_failed {
             return Err(io::Error::other(
                 "an earlier write failed, so the download may be incomplete",
@@ -176,7 +176,7 @@ impl Sink for FileSink {
                 file
             }
             None => {
-                refuse_part_name(&self.target)?;
+                refuse_bad_target(&self.target)?;
                 let opened = open_locked(&self.part, &self.target)?;
                 self.part_on_disk = true;
                 self.file.insert(BufWriter::new(opened))
@@ -208,14 +208,17 @@ impl Drop for FileSink {
 
 /// Opens `part` for writing and locks it, then empties it. The lock comes before the
 /// truncation, so a part file another sink is writing is left untouched; one left by a crash
-/// holds no lock and is overwritten. A part file that is a link, or another name for the
-/// track already saved under `target`, is refused before anything is emptied, so the file it
-/// leads to is left whole.
+/// holds no lock and is overwritten. A part entry that isn't a plain file (a symlink, a
+/// folder, a FIFO that would block the open), or that is another name for the track already
+/// saved under `target`, is refused before anything is emptied.
 fn open_locked(part: &Path, target: &Path) -> io::Result<File> {
-    if fs::symlink_metadata(part).is_ok_and(|m| m.file_type().is_symlink()) {
+    if fs::symlink_metadata(part).is_ok_and(|m| !m.file_type().is_file()) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("{} is a link, not a download in progress", part.display()),
+            format!(
+                "{} isn't a plain file, so it isn't a download in progress",
+                part.display()
+            ),
         ));
     }
     // A claim fails only when another sink renamed the file between our open and our lock:
@@ -263,10 +266,24 @@ fn claim(file: File, part: &Path, target: &Path) -> io::Result<Option<File>> {
     Ok(Some(file))
 }
 
-/// A final name ending in `.part` could be another sink's part file, so it is refused.
+/// Refuses a target that can't be a track's final name. One with no file name, or ending in
+/// a separator, would put its part file somewhere else (`music/` gives `music/.part`), where
+/// it could empty a file it has nothing to do with.
+///
+/// A final name ending in `.part` could be another sink's part file, so it is refused too.
 /// Trailing dots and spaces are ignored first: Windows drops them from a name, so
 /// `track.flac.part.` and `track.flac.part ` both open `track.flac.part` there.
-fn refuse_part_name(target: &Path) -> io::Result<()> {
+fn refuse_bad_target(target: &Path) -> io::Result<()> {
+    let ends_in_separator = target
+        .as_os_str()
+        .to_string_lossy()
+        .ends_with(std::path::is_separator);
+    if target.file_name().is_none() || ends_in_separator {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{:?} names no file to save the track as", target),
+        ));
+    }
     let name = target.file_name().map(|n| n.to_string_lossy());
     let reserved = name.is_some_and(|name| {
         let name = name.trim_end_matches(['.', ' ']);
@@ -543,7 +560,7 @@ mod tests {
             "track.flac.parts",
             "partial.flac",
         ] {
-            assert!(refuse_part_name(Path::new(name)).is_ok(), "{name}");
+            assert!(refuse_bad_target(Path::new(name)).is_ok(), "{name}");
         }
     }
 
@@ -613,5 +630,37 @@ mod tests {
         sink.write(b"whole track").unwrap();
         sink.commit().unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"whole track");
+    }
+
+    #[test]
+    fn a_target_with_no_file_name_is_refused_and_leaves_a_saved_part_file_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        // A track really saved as `.part` sits where these targets would put their part file.
+        let saved = dir.path().join(".part");
+        fs::write(&saved, b"a saved track").unwrap();
+        let mut folder = dir.path().as_os_str().to_owned();
+        folder.push(std::path::MAIN_SEPARATOR_STR);
+        for target in [PathBuf::from(folder), PathBuf::new(), dir.path().join("..")] {
+            let mut sink = FileSink::new(&target);
+            let error = sink.write(b"new bytes").unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{target:?}");
+            drop(sink);
+        }
+        assert_eq!(fs::read(&saved).unwrap(), b"a saved track");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_part_entry_that_is_a_fifo_is_refused_instead_of_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("track.flac");
+        let made = std::process::Command::new("mkfifo")
+            .arg(part_path(&target))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let mut sink = FileSink::new(&target);
+        let error = sink.write(b"bytes").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     }
 }
