@@ -7,6 +7,12 @@ use audyne_plugin_api::TrackInfo;
 /// Longest stem kept, in characters, so the full path stays well under Windows' 260.
 const MAX_STEM_CHARS: usize = 180;
 
+/// Longest stem kept, in UTF-8 bytes. Linux and macOS allow 255 bytes per file name, and
+/// the name on disk also carries the extension and `.part` (`.flac.part` is 10 bytes), so
+/// this leaves room for both. Windows counts UTF-16 units, which are never more than UTF-8
+/// bytes, so the same cut keeps the name under its 255 too.
+const MAX_STEM_BYTES: usize = 200;
+
 /// `Artist - Title (Version)`, without an extension. The first artist listed is used.
 pub fn file_stem(track: &TrackInfo) -> String {
     let artist = track
@@ -40,6 +46,10 @@ fn safe(name: &str) -> String {
             c => c,
         })
         .take(MAX_STEM_CHARS)
+        .scan(0, |bytes, c| {
+            *bytes += c.len_utf8();
+            (*bytes <= MAX_STEM_BYTES).then_some(c)
+        })
         .collect();
     // Windows drops trailing dots and spaces, which would make two names collide.
     let kept = out.trim_end_matches(['.', ' ']).len();
@@ -137,7 +147,25 @@ mod tests {
 
     #[test]
     fn long_names_are_cut() {
-        let stem = file_stem(&track("A", &"é".repeat(500), None));
+        let stem = file_stem(&track("A", &"e".repeat(500), None));
         assert_eq!(stem.chars().count(), MAX_STEM_CHARS);
+    }
+
+    #[test]
+    fn long_non_ascii_names_are_cut_to_fit_the_file_system() {
+        let dir = tempfile::tempdir().unwrap();
+        // 2, 3 and 4 bytes per character in UTF-8; the last is 2 UTF-16 units too.
+        for title in ["é".repeat(500), "日".repeat(500), "🎵".repeat(500)] {
+            let stem = file_stem(&track("A", &title, None));
+            assert!(stem.len() <= MAX_STEM_BYTES, "{} bytes", stem.len());
+            assert!(
+                stem.len() > MAX_STEM_BYTES - 4,
+                "cut too short: {} bytes",
+                stem.len()
+            );
+            assert!(stem.encode_utf16().count() <= 255);
+            // The longest name the sink makes from it still fits on this file system.
+            std::fs::write(dir.path().join(format!("{stem}.flac.part")), b"").unwrap();
+        }
     }
 }
