@@ -100,7 +100,8 @@ GitKraken: click **Push** in the toolbar. The first time, it asks which remote; 
 On GitHub, a yellow banner offers **Compare & pull request** for a branch you just pushed.
 Click it, check that the base is `main`, start the title with the Jira key
 (`AUD-9: Download Qobuz albums`), write what the PR does and why, list the requirement IDs
-it implements, and click **Create pull request**. Open it as a **draft** if
+it implements, and click **Create pull request**. In the description, name Jira issues the
+way [Naming issues in PR text](#naming-issues-in-pr-text) shows. Open it as a **draft** if
 it is not ready for review yet.
 
 GitKraken: in the left panel, hover **PULL REQUESTS** and click **+**.
@@ -124,9 +125,44 @@ In Progress.
 
 When the Lint and Test checks are green (and Audit too, or its failure is unrelated, per
 rule 3) and you are happy, click **Merge pull request** (the "Create a merge
-commit" option, as used so far), then **Confirm merge**. Then click **Delete branch** on
-the PR page, unless GitHub already deleted it, and move the Jira issue to **Done** if Jira
-has not done it for you.
+commit" option, as used so far). GitHub opens a **Confirm merge** box with two fields;
+fill them in as described in [The merge commit's text](#the-merge-commits-text), then
+click **Confirm merge**. Then click **Delete branch** on the PR page, unless GitHub
+already deleted it, and move the Jira issue to **Done** if Jira has not done it for you.
+
+#### The merge commit's text
+
+A merge keeps every commit from the PR's branch and adds one extra commit, the *merge
+commit*, that joins the branch into `main`. Its text is the one-line summary of the PR in
+`main`'s history, and it is hard to change afterwards, so it follows a fixed form:
+
+- **Commit message** (the first box): the PR title, then the PR number in brackets. GitHub
+  fills this in from the title (see
+  [Recommended repository settings](#recommended-repository-settings-david-to-turn-on)),
+  so check it rather than type it:
+
+  ```text
+  AUD-38: Add the download runner and HTTP client (#16)
+  ```
+
+- **Extended description** (the second box): two or three lines on what the PR does in
+  its final form, including what changed during review. Not the PR description: that one
+  is long and also holds text added by review bots.
+
+  ```text
+  Runs a download plan and falls back to the next route if one fails.
+  Limits response sizes and never sends the Qobuz token to another site
+  on a redirect.
+  ```
+
+Two habits keep this easy:
+
+- **Whoever writes the PR keeps its title current**, key first, as the PR changes. If
+  review turns "Add the download runner" into "Add the download runner and HTTP client",
+  the title changes too, so the commit message GitHub fills in is already right.
+- **When the PR is ready to merge, its author gives the extended description to paste**,
+  in a code block, in the PR's thread or chat (Claude does this for its PRs). Paste it
+  into the second box, replacing what GitHub put there.
 
 ### 8. Clean up locally
 
@@ -180,6 +216,26 @@ the charter and the requirements live in the project's Confluence space
   Every PR has an issue, even a one-line fix: a small Task or Bug takes seconds to create.
 - **New work found along the way** becomes a new issue in the backlog, not an addition to
   the current PR (see rule 2).
+
+### Naming issues in PR text
+
+A bare key such as `AUD-39` does not say whether it is an epic, a story, a task or a bug.
+So in text people read on GitHub (PR descriptions, PR comments and review replies), the
+first mention of an issue gives its **type, key and short name**, with the key linked to
+the issue:
+
+> Story [AUD-31](https://davidjuarez.atlassian.net/browse/AUD-31) (Qobuz sign-in) is next,
+> on top of Story [AUD-14](https://davidjuarez.atlassian.net/browse/AUD-14) (Qobuz response
+> parsers). Task [AUD-39](https://davidjuarez.atlassian.net/browse/AUD-39) (live Qobuz
+> checks) stays blocked.
+
+In Markdown that is `Story [AUD-31](https://davidjuarez.atlassian.net/browse/AUD-31) (Qobuz
+sign-in)`. Later mentions of the same issue in the same text can use the key alone.
+
+PR titles, branch names and commit messages keep the plain key-first format
+(`AUD-31: Sign in to Qobuz`, `AUD-31 Add password fallback`): the GitHub for Atlassian app
+links them by the key, and they stay short. Text written by review bots follows its own
+format.
 
 ## Spec first for features
 
@@ -244,6 +300,12 @@ These are settings on GitHub, so they are changed by hand, not by a PR.
 
 **Delete merged branches automatically:** **Settings** > **General**, under **Pull
 Requests**, tick **Automatically delete head branches**.
+
+**Fill in the merge commit message from the PR title:** **Settings** > **General**, under
+**Pull Requests** > **Allow merge commits**, set **Default commit message** to **Pull
+request title**. GitHub then fills the first box of **Confirm merge** with the title and
+the PR number, instead of "Merge pull request #N from" plus the branch name (see
+[The merge commit's text](#the-merge-commits-text)). Done on 2026-12-24.
 
 **Connect Jira to GitHub** so issues show their branches, commits and PRs:
 

@@ -11,6 +11,10 @@ number. Write it for a reader who wants to know what changed, not how.
 ## [Unreleased]
 
 ### Added
+- Downloads are saved atomically: the bytes go to `<name>.part`, which is renamed to the
+  final name only once the whole track has arrived and decrypted. A download that fails or
+  is interrupted leaves no file under the final name, and a file already there is replaced
+  only by a complete one. (#18)
 - Qobuz download routes: the plain file (`getFileUrl`, signed with the web player's region
   secrets) first, the encrypted qbz-1 stream second, each reporting the quality Qobuz really
   serves. Tested against the recorded responses, including whole downloads through the
@@ -43,9 +47,14 @@ number. Write it for a reader who wants to know what changed, not how.
   request and push to `main`, on Linux and Windows; weekly audit. (#5)
 
 ### Changed
+- CONTRIBUTING says what a merge commit's text should be: the PR title with its number as
+  the message, kept current as the PR changes, and a short description of the final PR
+  that its author gives when it is ready to merge. (#17)
 - Work is tracked in Jira and the charter and requirements moved to Confluence; ADR 0007
   records the split, and CONTRIBUTING describes the Jira workflow and issue-key convention.
   (#7)
+- CONTRIBUTING says how to name Jira issues in PR text: type, linked key and short name
+  on first mention, such as "Story AUD-31 (Qobuz sign-in)". (#15)
 - CONTRIBUTING describes the Jira **In Review** status: an issue moves there when its PR
   is ready for review. (#8)
 - ADR 0006 (plugins call APIs through a host-injected `HttpClient`) accepted with PR #4;

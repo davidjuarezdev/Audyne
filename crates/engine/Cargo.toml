@@ -19,3 +19,5 @@ tracing = "0.1"
 [dev-dependencies]
 # The runner tests are async; the HTTP client tests run a tiny server on 127.0.0.1.
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "net", "io-util", "time"] }
+# A temporary folder per file sink test.
+tempfile = "3"
