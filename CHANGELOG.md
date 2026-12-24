@@ -34,6 +34,9 @@ number. Write it for a reader who wants to know what changed, not how.
   request and push to `main`, on Linux and Windows; weekly audit. (#5)
 
 ### Changed
+- CONTRIBUTING says what a merge commit's text should be: the PR title with its number as
+  the message, kept current as the PR changes, and a short description of the final PR
+  that its author gives when it is ready to merge. (#17)
 - Work is tracked in Jira and the charter and requirements moved to Confluence; ADR 0007
   records the split, and CONTRIBUTING describes the Jira workflow and issue-key convention.
   (#7)

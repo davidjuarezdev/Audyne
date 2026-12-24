@@ -125,9 +125,44 @@ In Progress.
 
 When the Lint and Test checks are green (and Audit too, or its failure is unrelated, per
 rule 3) and you are happy, click **Merge pull request** (the "Create a merge
-commit" option, as used so far), then **Confirm merge**. Then click **Delete branch** on
-the PR page, unless GitHub already deleted it, and move the Jira issue to **Done** if Jira
-has not done it for you.
+commit" option, as used so far). GitHub opens a **Confirm merge** box with two fields;
+fill them in as described in [The merge commit's text](#the-merge-commits-text), then
+click **Confirm merge**. Then click **Delete branch** on the PR page, unless GitHub
+already deleted it, and move the Jira issue to **Done** if Jira has not done it for you.
+
+#### The merge commit's text
+
+A merge keeps every commit from the PR's branch and adds one extra commit, the *merge
+commit*, that joins the branch into `main`. Its text is the one-line summary of the PR in
+`main`'s history, and it is hard to change afterwards, so it follows a fixed form:
+
+- **Commit message** (the first box): the PR title, then the PR number in brackets. GitHub
+  fills this in from the title (see
+  [Recommended repository settings](#recommended-repository-settings-david-to-turn-on)),
+  so check it rather than type it:
+
+  ```text
+  AUD-38: Add the download runner and HTTP client (#16)
+  ```
+
+- **Extended description** (the second box): two or three lines on what the PR does in
+  its final form, including what changed during review. Not the PR description: that one
+  is long and also holds text added by review bots.
+
+  ```text
+  Runs a download plan and falls back to the next route if one fails.
+  Limits response sizes and never sends the Qobuz token to another site
+  on a redirect.
+  ```
+
+Two habits keep this easy:
+
+- **Whoever writes the PR keeps its title current**, key first, as the PR changes. If
+  review turns "Add the download runner" into "Add the download runner and HTTP client",
+  the title changes too, so the commit message GitHub fills in is already right.
+- **When the PR is ready to merge, its author gives the extended description to paste**,
+  in a code block, in the PR's thread or chat (Claude does this for its PRs). Paste it
+  into the second box, replacing what GitHub put there.
 
 ### 8. Clean up locally
 
@@ -265,6 +300,12 @@ These are settings on GitHub, so they are changed by hand, not by a PR.
 
 **Delete merged branches automatically:** **Settings** > **General**, under **Pull
 Requests**, tick **Automatically delete head branches**.
+
+**Fill in the merge commit message from the PR title:** **Settings** > **General**, under
+**Pull Requests** > **Allow merge commits**, set **Default commit message** to **Pull
+request title**. GitHub then fills the first box of **Confirm merge** with the title and
+the PR number, instead of "Merge pull request #N from" plus the branch name (see
+[The merge commit's text](#the-merge-commits-text)). Done on 2026-12-24.
 
 **Connect Jira to GitHub** so issues show their branches, commits and PRs:
 
