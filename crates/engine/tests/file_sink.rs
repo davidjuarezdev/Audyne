@@ -152,16 +152,61 @@ fn a_missing_folder_fails_on_the_first_write() {
     assert!(sink.write(b"fLaC").is_err());
 }
 
+#[test]
+fn two_sinks_for_one_file_cannot_share_its_part_file() {
+    // Two downloads of the same track at once: the second must not truncate or mix into the
+    // first one's part file.
+    let dir = folder();
+    let target = dir.path().join("track.flac");
+    let mut first = FileSink::new(&target);
+    first.write(b"fLaC-first").unwrap();
+
+    let mut second = FileSink::new(&target);
+    let error = second.write(b"fLaC-second").unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::ResourceBusy, "{error}");
+    drop(second);
+    assert_eq!(
+        names_in(dir.path()),
+        ["track.flac.part"],
+        "the second removed it"
+    );
+
+    first.write(b"-rest").unwrap();
+    first.commit().unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"fLaC-first-rest");
+    assert_eq!(names_in(dir.path()), ["track.flac"]);
+}
+
+#[test]
+fn a_part_file_left_by_a_crash_is_overwritten() {
+    let dir = folder();
+    let target = dir.path().join("track.flac");
+    fs::write(
+        part_path(&target),
+        b"stale bytes from a power cut, longer than the new ones",
+    )
+    .unwrap();
+
+    let mut sink = FileSink::new(&target);
+    sink.write(b"fLaC").unwrap();
+    sink.commit().unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"fLaC");
+}
+
 // ------------------------------------------------------------------ with the runner
 
 const ROUTE: RouteId = RouteId("only");
 
+const FIRST: RouteId = RouteId("first");
+
 /// One route serving one direct file, or failing with `error`. With `incomplete`, the
-/// plan's decryptor passes every byte through and then fails in `finish()`.
+/// plan's decryptor passes every byte through and then fails in `finish()`. With
+/// `fallback`, another route is tried first and fails in a way that lets this one try.
 #[derive(Default)]
 struct OneRoute {
     error: Option<fn() -> ServiceError>,
     incomplete: bool,
+    fallback: bool,
 }
 
 /// Passes bytes through, then says the input was cut short, as qbz-1 does when segments
@@ -185,7 +230,11 @@ impl ServiceSession for OneRoute {
     }
 
     fn routes(&self) -> Vec<RouteId> {
-        vec![ROUTE]
+        if self.fallback {
+            vec![FIRST, ROUTE]
+        } else {
+            vec![ROUTE]
+        }
     }
 
     async fn plan(
@@ -194,6 +243,9 @@ impl ServiceSession for OneRoute {
         _max_quality: Quality,
         route: RouteId,
     ) -> Result<DownloadPlan, ServiceError> {
+        if route == FIRST {
+            return Err(ServiceError::RouteFailed("refused".into()));
+        }
         if let Some(error) = self.error {
             return Err(error());
         }
@@ -338,4 +390,30 @@ async fn a_download_whose_decryptor_cannot_finish_leaves_no_file() {
         "{:?}",
         names_in(dir.path())
     );
+}
+
+#[tokio::test]
+async fn a_save_that_fails_after_a_fallback_still_names_the_route_that_failed() {
+    // A folder holds the final name, so the commit fails after the second route served.
+    let dir = folder();
+    let target = dir.path().join("track.flac");
+    fs::create_dir(&target).unwrap();
+    let cdn = Cdn {
+        pieces: vec![Ok(b"fLaC")],
+    };
+    let session = OneRoute {
+        fallback: true,
+        ..OneRoute::default()
+    };
+
+    let error = download_to_file(&session, &cdn, "1", Quality::Cd, &target)
+        .await
+        .unwrap_err();
+
+    let DownloadError::Sink { attempts, .. } = &error else {
+        panic!("{error:?}");
+    };
+    let routes: Vec<RouteId> = attempts.iter().map(|a| a.route).collect();
+    assert_eq!(routes, [FIRST]);
+    assert_eq!(names_in(dir.path()), ["track.flac"]);
 }

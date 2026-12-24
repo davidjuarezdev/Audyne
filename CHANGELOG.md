@@ -14,7 +14,9 @@ number. Write it for a reader who wants to know what changed, not how.
 - Downloads are saved atomically: the bytes go to `<name>.part`, which is renamed to the
   final name only once the whole track has arrived and decrypted. A download that fails or
   is interrupted leaves no file under the final name, and a file already there is replaced
-  only by a complete one. (#18)
+  only by a complete one. Two downloads of the same track at once can't mix their bytes,
+  and a finished download also reports the routes that failed before the one that served.
+  (#18)
 - The download runner (`crates/engine`): it tries each route in order, fetches the file or
   its segments, feeds them through the decryptor and writes the result, falling back to the
   next route only when another route could help. Sign-in, rights, rate limits and network

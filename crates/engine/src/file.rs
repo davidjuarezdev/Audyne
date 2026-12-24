@@ -5,7 +5,7 @@
 use crate::{DownloadError, Downloaded, MediaFetcher, Sink, download_track};
 use audyne_plugin_api::{Quality, ServiceSession};
 use std::ffi::OsString;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
@@ -19,7 +19,9 @@ pub fn part_path(target: &Path) -> PathBuf {
 /// A [`Sink`] that writes one track to `<target>.part` and renames it to `target` on
 /// [`commit`](FileSink::commit).
 ///
-/// The part file is created on the first write, replacing any left by an earlier run.
+/// The part file is created on the first write, replacing any left by an earlier run, and
+/// locked until the sink is done with it: a second sink for the same target fails its first
+/// write with [`io::ErrorKind::ResourceBusy`] instead of mixing its bytes in.
 /// [`discard`](Sink::discard) removes it, and so does dropping the sink without committing,
 /// which covers a download that stops partway for any reason.
 pub struct FileSink {
@@ -59,9 +61,13 @@ impl FileSink {
         // still only in memory. If any step fails, dropping `self` removes the part file.
         let file = file.into_inner().map_err(io::IntoInnerError::into_error)?;
         file.sync_all()?;
-        drop(file);
+        // Rename while the file is still open and locked, so no other sink can take the part
+        // file between the two steps. Both Unix and Windows allow it: std opens files with
+        // delete sharing on Windows.
         fs::rename(&self.part, &self.target)?;
         self.part_on_disk = false;
+        drop(file);
+        sync_folder_of(&self.target);
         Ok(self.target.clone())
     }
 
@@ -91,9 +97,9 @@ impl Sink for FileSink {
         let file = match &mut self.file {
             Some(file) => file,
             None => {
-                let created = File::create(&self.part)?;
+                let opened = open_locked(&self.part)?;
                 self.part_on_disk = true;
-                self.file.insert(BufWriter::new(created))
+                self.file.insert(BufWriter::new(opened))
             }
         };
         file.write_all(bytes)
@@ -115,10 +121,55 @@ impl Drop for FileSink {
     }
 }
 
+/// Opens `part` for writing and locks it, then empties it. The lock comes before the
+/// truncation, so a part file another sink is writing is left untouched; one left by a crash
+/// holds no lock and is overwritten.
+fn open_locked(part: &Path) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(part)?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            return Err(io::Error::new(
+                io::ErrorKind::ResourceBusy,
+                format!("another download is already writing {}", part.display()),
+            ));
+        }
+        // Some file systems (some network shares) can't lock: write without it.
+        Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Unsupported => {}
+        Err(TryLockError::Error(error)) => return Err(error),
+    }
+    file.set_len(0)?;
+    Ok(file)
+}
+
+/// After a rename, sync the folder too, so the new name survives a power cut. Unix only
+/// (Windows has no way to open a folder for this), and best effort: the file itself is
+/// already safe on disk, so a failure here is only logged.
+fn sync_folder_of(target: &Path) {
+    #[cfg(unix)]
+    {
+        let folder = match target.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent,
+            _ => Path::new("."),
+        };
+        if let Err(error) = File::open(folder).and_then(|f| f.sync_all()) {
+            tracing::warn!(%error, folder = %folder.display(), "could not sync the folder after saving");
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = target;
+}
+
 /// Download one track and save it as `target`, through a [`FileSink`].
 ///
 /// The file appears under `target` only when every byte has arrived and the plan's decryptor
-/// has finished. On any error no file is left under `target` or as `<target>.part`.
+/// has finished. An error never creates or replaces the file under `target`. The part file
+/// this sink wrote is removed (best effort: a failure to remove it is logged), but one left
+/// by an earlier crash stays if this download fails before writing a byte.
 pub async fn download_to_file(
     session: &dyn ServiceSession,
     fetcher: &dyn MediaFetcher,
@@ -128,9 +179,12 @@ pub async fn download_to_file(
 ) -> Result<Downloaded, DownloadError> {
     let mut sink = FileSink::new(target);
     let done = download_track(session, fetcher, track_id, max_quality, &mut sink).await?;
-    sink.commit().map_err(|source| DownloadError::Sink {
-        source,
-        attempts: Vec::new(),
-    })?;
+    if let Err(source) = sink.commit() {
+        // The routes that failed before the one that served still belong in the report.
+        return Err(DownloadError::Sink {
+            source,
+            attempts: done.attempts,
+        });
+    }
     Ok(done)
 }
