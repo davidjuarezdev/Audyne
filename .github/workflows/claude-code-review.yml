@@ -44,11 +44,13 @@ jobs:
       # The last non-blank line of each of Claude's PR comments. A review ends with
       # its marker line, so a marker shown earlier in a comment doesn't count, and
       # neither does a comment that ends inside a code block (a ``` or ~~~ fence
-      # that is never closed).
+      # that is never closed). A line such as ```code``` is inline code, not a
+      # fence: a ``` fence can't have a backtick after it on its first line.
       LAST_LINES: >-
         .[] | select(.user.login == "claude[bot]") | (.body // "") | split("\n")
         | select(reduce .[] as $l (null; . as $f
-            | if $f == null then ($l | capture("^ {0,3}(?<f>`{3,}|~{3,})") | .f) // null
+            | if $f == null then ($l | capture("^ {0,3}(?<f>`{3,}|~{3,})(?<r>.*)$")
+                | select(.f[0:1] == "~" or (.r | contains("`") | not)) | .f) // null
               elif ($l | test("^ {0,3}" + $f + $f[0:1] + "*\\s*$")) then null
               else $f end) == null)
         | map(select(test("\\S"))) | last // empty
@@ -129,7 +131,7 @@ jobs:
             3. Read the repository rules that apply to the changed files: CONTRIBUTING.md, any AGENTS.md or CLAUDE.md (in the repository root or in a folder of a changed file), and the design docs or ADRs that the PR or the code points to.
             4. Look for real problems that this PR brings in: code that won't compile or parse, logic that gives wrong results, errors that are dropped or that lose data, security problems, workflow YAML that GitHub can't run, and clear breaks of a written repository rule (quote the rule). Don't report style, nitpicks, anything that CI's lint or tests will catch, problems that were there before this PR, or guesses that the code doesn't back up.
             5. Check each finding again against the code, and keep only the ones you are sure of. If an earlier review of yours reported a finding and a reply answered it, don't repeat it, unless this commit still has the problem; then say so.
-            6. Post one inline comment per finding with `mcp__github_inline_comment__create_inline_comment`, with `confirmed: true`, on the lines as they are in this commit. Say what is wrong, why it matters and how to fix it.
+            6. Post one inline comment per finding with `mcp__github_inline_comment__create_inline_comment`, with `confirmed: true` and `commit_id: ${{ github.event.pull_request.head.sha }}` (without it, the comment goes on the PR's newest commit, which may not be this one), on the lines as they are in this commit. Say what is wrong, why it matters and how to fix it.
             7. Always finish with exactly one summary comment, even when you found nothing. Write it to the file `claude-review-comment.md` with the Write tool, then post it with `gh pr comment ${{ github.event.pull_request.number }} --body-file claude-review-comment.md`. Use this form, and copy the last line exactly, with nothing after it:
 
             ```
