@@ -2,10 +2,15 @@
 
 [![CI](https://github.com/davidjuarezdev/Audyne/actions/workflows/ci.yml/badge.svg)](https://github.com/davidjuarezdev/Audyne/actions/workflows/ci.yml)
 
-A personal music downloader: a Rust core with one plugin per streaming service, and
-TypeScript user interfaces. It starts as a command-line tool and is planned to grow into a
-home server with a web UI (also used as a phone remote), a desktop app and a browser
-extension. Qobuz is the first service.
+A personal music downloader: a Rust core with one plugin per streaming service. It starts
+as a command-line tool and is planned to grow into a home server with a web UI (also used
+as a phone remote), a desktop app and a browser extension, whose user interfaces will be
+written in TypeScript. Qobuz is the first service.
+
+Rust for the core is checked again at Gate B, at the end of the command-line MVP: if the
+Rust tagging library (`lofty`) can't write the tags today's tool writes, or AI tools keep
+stalling on Rust, the core moves to TypeScript and keeps the same plugin contract and test
+fixtures ([ADR 0001](docs/adr/0001-rust-core-typescript-uis.md)).
 
 **Personal use only.** Audyne runs on its owner's devices with his own service accounts. It is
 not published to any store and not distributed.
@@ -23,18 +28,18 @@ Phase 0 (research) is done:
 
 Phase 1, the command-line MVP for Qobuz, is under way: `audyne download` saves one track
 from its link (see [Using the command line](#using-the-command-line)). It is tested against
-recorded Qobuz responses; the live check waits for a Qobuz subscription. The roadmap, its
-gates and the work are tracked in the project's Jira and Confluence (see
-[Documentation](#documentation)).
+recorded Qobuz responses; the live check waits for a Qobuz subscription. Phase 1 ends at
+Gate B, the go/no-go review described above. The roadmap, its gates and the work are
+tracked in the project's Jira and Confluence (see [Documentation](#documentation)).
 
 ## Repository layout
 
 | Path | What it holds |
 |---|---|
 | [`docs/`](docs/) | Decision records (ADRs) and design docs |
-| [`probes/qobuz-probe/`](probes/qobuz-probe) | Phase 0 throwaway probe of Qobuz's stream routes |
+| [`probes/qobuz-probe/`](probes/qobuz-probe) | The Phase 0 probe of Qobuz's stream routes, kept to record test fixtures |
 | [`crates/`](crates/) | The Rust workspace: the plugin contract, the Qobuz plugin, the engine (HTTP client, download runner, file sink) and the CLI |
-| [`.github/workflows/`](.github/workflows) | CI and the Claude Code review workflows |
+| [`.github/`](.github) | CI and the Claude Code workflows, and the pull request template |
 
 ## Building
 

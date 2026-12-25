@@ -1,7 +1,11 @@
 # qobuz-probe (Audyne Phase 0)
 
-A throwaway tool that answers one question before we design the Qobuz plugin:
-**which Qobuz stream route works for this account today?**
+A throwaway tool that answered one question before the Qobuz plugin was designed:
+**which Qobuz stream route works for this account today?** Both did (see
+[ADR 0004](../../docs/adr/0004-qobuz-legacy-first-qbz1-fallback.md)), and the plugin is now
+built in [`crates/qobuz`](../../crates/qobuz). The probe stays in the repository to record
+new API fixtures for the plugin's tests (see the
+[fixtures README](../../crates/qobuz/tests/fixtures/README.md)).
 
 | Route | Calls | What comes back |
 |---|---|---|
@@ -14,8 +18,8 @@ it records the HTTP status and what came back. It also checks that the audio is 
 - **Legacy:** it reads the first bytes of the file to confirm `fLaC` or MP3, and flags 30-second samples.
 - **Session:** it fetches the init segment and the first audio segment, decrypts them, and checks for a FLAC frame sync and the expected length.
 
-This code is not the plugin. It gets thrown away once we know the answer. The parts worth keeping are
-the saved fixtures and the ported `crypto.rs` / `cmaf.rs`.
+This code is not the plugin. Its `crypto.rs` and `cmaf.rs` were ported into the plugin
+(`crates/qobuz/src/qbz1`); what it is still used for is recording fixtures.
 
 ## Run it (Windows, PowerShell)
 

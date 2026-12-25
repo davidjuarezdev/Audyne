@@ -1,6 +1,9 @@
 # Service plugin contract
 
-Status: proposal, 2026-12-07. Code: [`crates/plugin-api`](../../crates/plugin-api).
+Status: accepted with [PR #4](https://github.com/davidjuarezdev/Audyne/pull/4)
+(2026-12-09; proposed 2026-12-07). Code: [`crates/plugin-api`](../../crates/plugin-api). The
+Qobuz plugin ([`crates/qobuz`](../../crates/qobuz), PRs #9 to #14) is the first plugin
+built on it.
 
 Every streaming service (Qobuz first) is one plugin. This doc explains the traits and types a
 plugin implements, and why they look the way they do. It builds on the plan doc's
@@ -128,7 +131,7 @@ Splitting later is a mechanical move.
 |---|---|
 | `browser_login_url` | Scrape app id from the web player bundle, build `signin/oauth?ext_app_id=…` |
 | `login(BrowserRedirect)` | `oauth/callback` → token, user id |
-| `connect` | Check the token, scrape region secrets, keep a lazily started qbz-1 session behind a lock |
+| `connect` | Check the token (`user/login`). The region secrets are read from the web player on the first legacy plan and kept for the session; the qbz-1 session starts on the first qbz-1 plan. Both sit behind a lock |
 | `routes()` | `[legacy, qbz-1]` |
 | `plan(legacy)` | Signed `track/getFileUrl` → `Source::Direct`, no decryptor |
 | `plan(qbz-1)` | `session/start` (cached until it expires) + `file/url` → `Source::Segmented` with `url_template` expanded, decryptor holds the unwrapped key |
@@ -145,7 +148,10 @@ Added with the feature that needs them, so every type has a user:
   reqwest-backed `HttpClient` are in [`crates/engine`](../../crates/engine), designed in
   [download-runner.md](download-runner.md).
 
-## Open questions for the Qobuz plugin phase
+## Open questions
+
+The Qobuz plugin is built, but these need a live account to answer, so they wait for the
+live checks in [AUD-39](https://davidjuarez.atlassian.net/browse/AUD-39):
 
 1. Does `file/url`'s `n_segments` count the init segment? The probe built its full download
    from the init segment's length table instead. Either way, `finish()` catches a mismatch.

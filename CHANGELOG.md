@@ -60,6 +60,14 @@ number. Write it for a reader who wants to know what changed, not how.
   request and push to `main`, on Linux and Windows; weekly audit. (#5)
 
 ### Changed
+- Docs are kept current with the code. Each PR updates the docs it makes out of date or
+  says under **Docs** in its description that none are affected (CONTRIBUTING rule 7, with
+  a map of which doc covers what, and a new pull request template); Claude's automatic
+  review checks this and adds a **Docs** line to its summary; and closing a sprint now
+  includes checking the Confluence pages. A sweep fixed what was out of date: the README
+  now says Rust for the core is reviewed at Gate B, both design docs say they were
+  accepted, the probe README says the probe is kept to record fixtures, and CONTRIBUTING's
+  notes on Codex, the CI commands and the repository settings match what happens. (#23)
 - CONTRIBUTING says a PR merges only when all six reviewers (CI, CodeQL, Claude's review,
   Greptile, Codex, CodeRabbit) have finished on its newest commit, or David has decided to
   go ahead without one, and how to check each and ask it again. Lint and Test must still
