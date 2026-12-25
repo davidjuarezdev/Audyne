@@ -11,6 +11,9 @@ number. Write it for a reader who wants to know what changed, not how.
 ## [Unreleased]
 
 ### Added
+- `AGENTS.md`: the repository's rules for AI coding agents in one short file that Claude
+  Code, Codex and the review bots read, with the commands CI runs and links to
+  CONTRIBUTING and the design docs. (#22)
 - The `audyne` command line: `audyne download <Qobuz track link>` signs in (in the browser,
   or with email and password), looks the track up and saves it as
   `Artist - Title (Version)` with the served format's extension (`.flac` on a lossless
