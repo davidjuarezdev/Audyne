@@ -96,9 +96,11 @@ entry in each job's matrix in [`.github/workflows/ci.yml`](.github/workflows/ci.
 - Reply to every review comment before you resolve it: say what you changed (with the
   commit) or why you didn't. Never resolve a thread silently. A finding that has no thread
   gets its answer in a PR comment.
-- A PR is clear to merge only when Lint and Test pass and every reviewer (CI, CodeQL,
-  Claude's review, Greptile, Codex, CodeRabbit) has finished on its newest commit. No
-  comments doesn't mean reviewed: see
+- A PR is clear to merge when Lint and Test pass and every reviewer (CI, CodeQL, Claude's
+  review, Greptile, Codex, CodeRabbit) has finished on its newest commit. A reviewer that
+  failed, declined or never started holds the merge until it is retried and finishes, or
+  until the owner decides to merge without it; that decision never covers Lint and Test.
+  No comments doesn't mean reviewed: see
   [Check that every reviewer finished](CONTRIBUTING.md#check-that-every-reviewer-finished).
 - Don't merge PRs or change repository settings: the owner does both by hand.
 
