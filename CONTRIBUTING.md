@@ -26,6 +26,9 @@ workflow is in [ADR 0005](docs/adr/0005-main-known-good-branch-per-change.md).
    clean up.
 6. **Big decisions get an ADR** ([docs/adr](docs/adr/)); **features get a short spec first**
    (see [Spec first](#spec-first-for-features)).
+7. **Docs change with the code.** A PR updates every doc its change makes out of date, in
+   the same PR, or says under **Docs** in its description that none are affected (see
+   [Keep the docs current](#keep-the-docs-current)).
 
 ## Words you will see
 
@@ -106,9 +109,11 @@ GitKraken: click **Push** in the toolbar. The first time, it asks which remote; 
 On GitHub, a yellow banner offers **Compare & pull request** for a branch you just pushed.
 Click it, check that the base is `main`, start the title with the Jira key
 (`AUD-9: Download Qobuz albums`), write what the PR does and why, list the requirement IDs
-it implements, and click **Create pull request**. In the description, name Jira issues the
-way [Naming issues in PR text](#naming-issues-in-pr-text) shows. Open it as a **draft** if
-it is not ready for review yet.
+it implements, and click **Create pull request**. GitHub fills the description with the
+repository's template: fill in each heading, including **Docs** (the docs this PR updated,
+or "None affected" and why; see [Keep the docs current](#keep-the-docs-current)). In the
+description, name Jira issues the way [Naming issues in PR text](#naming-issues-in-pr-text)
+shows. Open it as a **draft** if it is not ready for review yet.
 
 GitKraken: in the left panel, hover **PULL REQUESTS** and click **+**.
 
@@ -154,10 +159,12 @@ because the action only runs a review workflow that matches the copy on `main`: 
 as the table shows.
 
 Codex also starts when a PR is opened for review or marked ready, not while it is a
-draft, and then reviews each new push by itself. CodeRabbit never starts on its own here
-(the repository has fewer than 10 stars): its check says "Review skipped" until someone
-asks it. It also allows about one review an hour across all PRs, and a request sent
-before that is silently ignored, so check that its summary says it is processing.
+draft, and does not review later pushes on its own: after a push, check that its newest
+summary names the new commit, and if not, comment `@codex review`. CodeRabbit never starts
+on its own here (the repository has fewer than 10 stars): its check says "Review skipped"
+until someone asks it. It also allows about one review an hour across all PRs, and a
+request sent before that is silently ignored, so check that its summary says it is
+processing.
 
 Give each reviewer one of four statuses, with the commit it covered:
 
@@ -188,10 +195,10 @@ its PRs clear to merge.
 
 When the Lint and Test checks are green (and Audit too, or its failure is unrelated, per
 rule 3), every reviewer has finished or David has decided to go ahead without it (rule 4),
-and you are happy, click **Merge pull request** (the "Create a merge
-commit" option, as used so far). GitHub opens a **Confirm merge** box with two fields;
-fill them in as described in [The merge commit's text](#the-merge-commits-text), then
-click **Confirm merge**. Then click **Delete branch** on the PR page, unless GitHub
+and you are happy, click **Merge pull request** ("Create a merge commit", the only merge
+option the repository allows). GitHub opens a **Confirm merge** box with two fields; fill
+them in as described in [The merge commit's text](#the-merge-commits-text), then click
+**Confirm merge**. Then click **Delete branch** on the PR page, unless GitHub
 already deleted it, and move the Jira issue to **Done** if Jira has not done it for you.
 
 #### The merge commit's text
@@ -202,7 +209,7 @@ commit*, that joins the branch into `main`. Its text is the one-line summary of 
 
 - **Commit message** (the first box): the PR title, then the PR number in brackets. GitHub
   fills this in from the title (see
-  [Recommended repository settings](#recommended-repository-settings-david-to-turn-on)),
+  [Repository settings](#repository-settings)),
   so check it rather than type it:
 
   ```text
@@ -267,8 +274,8 @@ the charter and the requirements live in the project's Confluence space
   of the summary ("R-11 Download a Qobuz album"). Tasks are work that is not a requirement
   (tooling, docs, reviews); Bugs are defects.
 - **Sprints.** Two weeks. At the start, pull issues from the top of the backlog into the
-  sprint and set a goal. At the end, complete the sprint, write a short status report and a
-  retrospective in Confluence, and plan the next one.
+  sprint and set a goal. At the end, follow [Closing a sprint](#closing-a-sprint), then plan
+  the next one.
 - **Statuses.** To Do, In Progress, In Review, Done. Move an issue to In Progress when you
   start it, to In Review when its PR is ready for review (not while it is still a draft),
   and to Done when the PR merges. If review sends the work back for big changes, move it
@@ -276,10 +283,38 @@ the charter and the requirements live in the project's Confluence space
 - **The key links everything.** Put the issue key at the start of the PR title and of commit
   messages, and in branch names you choose. Jira then shows the branch, commits and PR on
   the issue, through the GitHub for Atlassian app (set up in
-  [Recommended repository settings](#recommended-repository-settings-david-to-turn-on)).
+  [Repository settings](#repository-settings)).
   Every PR has an issue, even a one-line fix: a small Task or Bug takes seconds to create.
 - **New work found along the way** becomes a new issue in the backlog, not an addition to
   the current PR (see rule 2).
+
+### Closing a sprint
+
+Pull requests keep the repository's docs current, but nothing in a PR touches Confluence.
+So the sprint's last steps include a check of the Confluence pages, in this order:
+
+1. **Write the status report and the retrospective** in Confluence, in the formats on the
+   [Status reports](https://davidjuarez.atlassian.net/wiki/spaces/AUD/pages/3407873) and
+   [Retrospectives](https://davidjuarez.atlassian.net/wiki/spaces/AUD/pages/3407892) pages.
+2. **Check the standing pages against Jira and the repository**, and fix what is out of
+   date:
+   - The [project charter](https://davidjuarez.atlassian.net/wiki/spaces/AUD/pages/3375105):
+     each phase's status, the sizing, and the risks (a risk the status report names that
+     will last goes in the charter's table).
+   - The [Requirements](https://davidjuarez.atlassian.net/wiki/spaces/AUD/pages/3342337)
+     page: the status notes of requirements that no Jira story tracks, and any requirement
+     added, changed or dropped during the sprint.
+   - The [space home](https://davidjuarez.atlassian.net/wiki/spaces/AUD/overview): the
+     links and the description of how work flows.
+   - The README's **Status** section, which says where the project is. A fix there is a
+     small PR of its own.
+
+   On a page with an **As of** date, update it even when nothing else changed, so the date
+   says when the page was last checked. The status report's **Docs check** line lists
+   the pages and what changed.
+3. **Complete the sprint in Jira.** Jira asks where unfinished issues go (the backlog or the
+   next sprint). If the retrospective page already exists, untick **Create a retrospective
+   page**, so Jira doesn't make a second one.
 
 ### Naming issues in PR text
 
@@ -321,6 +356,28 @@ inputs. Exploratory probes and UI code do not need tests first.
 If a change makes or reverses a decision that is hard to undo, add an ADR in the same PR.
 How: [docs/adr/README.md](docs/adr/README.md).
 
+## Keep the docs current
+
+A doc that says something the code no longer does is worse than no doc: people and AI
+tools both trust it. So docs change in the same PR as the code they describe (rule 7), and
+the PR description's **Docs** heading says which docs it updated, or "None affected" and
+why. Claude's automatic review checks this on every push and reports it on the **Docs**
+line of its summary.
+
+Which doc to check when a PR changes something:
+
+| When the PR changes... | Check |
+|---|---|
+| A command, its flags or output, how to build or run Audyne | README (**Building**, **Using the command line**) and AGENTS.md (**Build, test, lint**) |
+| Where the project stands (a phase starts or ends, a gate is passed) | README's **Status** section and the charter in Confluence |
+| A crate's interface or behaviour that a spec describes | Its spec in [docs/design](docs/design/), including the spec's **Status** line once the code merges |
+| A decision that is hard to undo | A new ADR (see [Decision records](#decision-records)); an accepted ADR is never rewritten |
+| The workflow, CI, the reviewers or a repository setting | This file, AGENTS.md (it repeats the rules in short) and the [CI](#ci) table |
+| Test fixtures or the probe | The [fixtures README](crates/qobuz/tests/fixtures/README.md), the [probe README](probes/qobuz-probe/README.md) |
+| The repository's layout (a new crate or folder) | README's **Repository layout** and AGENTS.md's **Where things are** |
+| What Audyne does, as a user sees it | [CHANGELOG.md](CHANGELOG.md) (see [Changelog](#changelog)) |
+| A requirement's meaning or status, the scope or a risk | The Confluence page (Requirements or charter). A PR can't change it, so name the page under **Docs** and update the page once the PR merges, or at the latest when the sprint closes ([Closing a sprint](#closing-a-sprint)) |
+
 ## Changelog
 
 If a PR changes what Audyne does, add a line to [CHANGELOG.md](CHANGELOG.md) under
@@ -334,44 +391,47 @@ once for the root Cargo workspace and once for the probe:
 | Check | What it catches | Run it yourself first |
 |---|---|---|
 | Lint: `cargo fmt` | Code not formatted the standard way | `cargo fmt --all` (fixes it) |
-| Lint: `cargo clippy` | Common mistakes and non-idiomatic code; any warning fails | `cargo clippy --workspace --all-targets -- -D warnings` |
-| Test (Linux, Windows) | Build errors and failing tests | `cargo test --workspace` |
+| Lint: `cargo clippy` | Common mistakes and non-idiomatic code; any warning fails | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| Test (Linux, Windows) | Build errors and failing tests | `cargo test --workspace --locked` |
 | Audit: `cargo audit` | Dependencies with known security advisories | `cargo install cargo-audit` once, then `cargo audit` |
 
 Run these inside the project folder (the repository root, or `probes\qobuz-probe` for the
-probe). The audit also runs every Monday, because an advisory can be published for a
-dependency that has not changed. If it fails, update the affected crate
-(`cargo update -p <crate>`) in a small PR.
+probe). `--locked` makes Cargo stop with an error instead of quietly changing
+`Cargo.lock`, the file that pins every dependency's version, as CI does. The audit also
+runs every Monday, because an advisory can be published for a dependency that has not
+changed. If it fails, update the affected crate (`cargo update -p <crate>`) in a small PR.
 
-## Recommended repository settings (David to turn on)
+## Repository settings
 
-These are settings on GitHub, so they are changed by hand, not by a PR.
+These are settings on GitHub, so they are changed by hand, not by a PR. Most are in place;
+one step is still to do.
 
-**Protect `main`** so GitHub refuses merges that skip CI:
+**Protect `main`.** In place: the ruleset **Main Branch Pull Request Protection** on the
+default branch requires a pull request, with 0 approvals (GitHub does not let you approve
+your own PR), and blocks deleting `main` and force-pushing to it. Repository admins can
+bypass it. **Still to do:** make GitHub refuse merges that skip CI:
 
-1. On GitHub, open the repository, then **Settings** > **Rules** > **Rulesets** >
-   **New ruleset** > **New branch ruleset**.
-2. Name it `Protect main`, and set **Enforcement status** to **Active**.
-3. Under **Target branches**, click **Add target** > **Include default branch**.
-4. Tick **Restrict deletions** and **Block force pushes**.
-5. Tick **Require a pull request before merging**, and set required approvals to **0**
-   (GitHub does not let you approve your own PR).
-6. Tick **Require status checks to pass**, click **Add checks**, and add the `Lint (...)`
-   and `Test (...)` checks. They appear in the list only after CI has run once, so do this
-   after CI has run once. Leave `Audit (...)` optional, so a newly published advisory
+1. On GitHub, open the repository, then **Settings** > **Rules** > **Rulesets**, and click
+   **Main Branch Pull Request Protection**.
+2. Tick **Require status checks to pass**, click **Add checks**, and add the `Lint (...)`
+   and `Test (...)` checks. Leave `Audit (...)` optional, so a newly published advisory
    does not block unrelated work; fix it in its own PR instead (as R-80 allows).
-7. Click **Create**.
+3. Click **Save changes**.
 
-**Delete merged branches automatically:** **Settings** > **General**, under **Pull
-Requests**, tick **Automatically delete head branches**.
+**Delete merged branches automatically:** on. (**Settings** > **General**, under **Pull
+Requests**, **Automatically delete head branches**.)
 
-**Fill in the merge commit message from the PR title:** **Settings** > **General**, under
-**Pull Requests** > **Allow merge commits**, set **Default commit message** to **Pull
-request title**. GitHub then fills the first box of **Confirm merge** with the title and
-the PR number, instead of "Merge pull request #N from" plus the branch name (see
-[The merge commit's text](#the-merge-commits-text)). Done on 2026-12-24.
+**Merge commits only:** squash merging and rebase merging are turned off, so every merge
+keeps the PR's commits and adds a merge commit (see [Merge](#7-merge)).
 
-**Connect Jira to GitHub** so issues show their branches, commits and PRs:
+**Fill in the merge commit message from the PR title:** on since 2026-12-24. **Settings** >
+**General**, under **Pull Requests** > **Allow merge commits**, **Default commit message**
+is **Pull request title**. GitHub then fills the first box of **Confirm merge** with the
+title and the PR number, instead of "Merge pull request #N from" plus the branch name (see
+[The merge commit's text](#the-merge-commits-text)).
+
+**Connect Jira to GitHub** so issues show their branches, commits and PRs: done. The
+steps, in case it ever needs setting up again:
 
 1. In Jira, click **Apps**, then **Explore more apps**. Search for **GitHub for Atlassian**
    (by Atlassian, free), open it, and click **Get app**, then **Get it now**.

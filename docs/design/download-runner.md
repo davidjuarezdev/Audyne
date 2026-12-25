@@ -1,6 +1,8 @@
 # Host download runner
 
-Status: proposal, 2026-12-20. Code: [`crates/engine`](../../crates/engine). Jira:
+Status: accepted with PR #13 (2026-12-24; proposed 2026-12-20) and built in PR #16
+(2026-12-24), with the file sink added by PR #18. Code:
+[`crates/engine`](../../crates/engine). Jira:
 [AUD-38](https://davidjuarez.atlassian.net/browse/AUD-38).
 Requirements: R-15, R-22 (in part), R-61. Builds on [the plugin contract](plugin-contract.md).
 

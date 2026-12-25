@@ -8,9 +8,11 @@ CONTRIBUTING disagree, CONTRIBUTING wins, and this file gets fixed.
 ## What Audyne is
 
 A personal music downloader: a Rust core with one plugin per streaming service, and
-TypeScript user interfaces later. Qobuz is the first service. Phase 1, the command-line
-MVP, is under way. Audyne is for its owner's own use: it is not published to any store or
-distributed. The [README](README.md) has the status and how to use the CLI.
+TypeScript user interfaces later. Rust for the core is reviewed at Gate B, after the
+command-line MVP ([ADR 0001](docs/adr/0001-rust-core-typescript-uis.md)). Qobuz is the
+first service. Phase 1, the command-line MVP, is under way. Audyne is for its owner's own
+use: it is not published to any store or distributed. The [README](README.md) has the
+status and how to use the CLI.
 
 ## Where things are
 
@@ -22,7 +24,7 @@ distributed. The [README](README.md) has the status and how to use the CLI.
 | `crates/cli` | The `audyne` command line |
 | `probes/qobuz-probe` | The Phase 0 probe: a separate Cargo project, outside the workspace on purpose |
 | `docs/adr`, `docs/design` | Decision records (why it is built this way) and feature specs |
-| `.github/workflows` | CI and the Claude workflows |
+| `.github` | CI and the Claude workflows (`workflows/`), and the pull request template |
 
 The charter and the numbered requirements (R-xx) live in the project's Confluence space,
 and work is tracked in Jira. Both need a login
@@ -77,6 +79,12 @@ entry in each job's matrix in [`.github/workflows/ci.yml`](.github/workflows/ci.
   GPL-3.0-or-later.
 - If a PR changes what Audyne does, add one line to [CHANGELOG.md](CHANGELOG.md) under
   **Unreleased**.
+- Docs change in the same PR as the code. Update every doc your change makes out of date
+  (README, this file, CONTRIBUTING, a design doc's interface or status, a fixture or probe
+  README), or write `None affected` under **Docs** in the PR description. The map of which
+  doc covers what is in [Keep the docs current](CONTRIBUTING.md#keep-the-docs-current).
+  Pages in Confluence can't change in a PR: name the one that needs an update under
+  **Docs**.
 
 **Git, Jira and pull requests**
 
