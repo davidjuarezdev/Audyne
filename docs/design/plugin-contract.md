@@ -131,7 +131,7 @@ Splitting later is a mechanical move.
 |---|---|
 | `browser_login_url` | Scrape app id from the web player bundle, build `signin/oauth?ext_app_id=…` |
 | `login(BrowserRedirect)` | `oauth/callback` → token, user id |
-| `connect` | Check the token (`user/login`). The region secrets are read from the web player on the first legacy plan and kept for the session; the qbz-1 session starts on the first qbz-1 plan. Both sit behind a lock |
+| `connect` | Check the token (`user/login`). The region secrets are read from the web player on the first legacy plan and kept for the session, and read again if every cached secret is refused; the qbz-1 session starts on the first qbz-1 plan. Both sit behind a lock |
 | `routes()` | `[legacy, qbz-1]` |
 | `plan(legacy)` | Signed `track/getFileUrl` → `Source::Direct`, no decryptor |
 | `plan(qbz-1)` | `session/start` (cached until it expires) + `file/url` → `Source::Segmented` with `url_template` expanded, decryptor holds the unwrapped key |

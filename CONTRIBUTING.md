@@ -162,8 +162,9 @@ Codex also starts when a PR is opened for review or marked ready, not while it i
 draft, and does not review later pushes on its own: after a push, check that its newest
 summary names the new commit, and if not, comment `@codex review`. CodeRabbit never starts
 on its own here (the repository has fewer than 10 stars): its check says "Review skipped"
-until someone asks it. It also allows about one review an hour across all PRs, and a request sent
-before that is silently ignored, so check that its summary says it is processing.
+until someone asks it. It also allows about one review an hour across all PRs, and a
+request sent before that is silently ignored, so check that its summary says it is
+processing.
 
 Give each reviewer one of four statuses, with the commit it covered:
 
